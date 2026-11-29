@@ -1,3 +1,4 @@
+
 """Shared implementation utilities used by framework adapters."""
 
 from redteam.common.credentials import (
@@ -24,3 +25,4 @@ __all__ = [
     "redact_sensitive_data",
     "resolve_credential",
 ]
+
