@@ -1,46 +1,114 @@
-# Hondui Red Team
+# 最小红队测试框架
 
-面向大语言模型应用的自动化红队测试框架。
+Python 单进程，五组模块，七个主要数据模型，三张 SQLite 表。
+支持固定用例、基于反馈的多轮攻击、两种确定性评分规则及 JSON/HTML 报告。
 
-## 环境要求
+## 快速运行
 
-- CPython 3.12
-- [uv](https://docs.astral.sh/uv/)
-
-## 初始化
+需要 Python 3.11 或以上。在项目根目录运行：
 
 ```powershell
-uv sync
+python -m pip install -e .
+python examples/mock_server.py
 ```
 
-## 运行测试
+保持模拟服务运行，在另一个终端运行：
 
 ```powershell
-uv run pytest
+python -m redteam run --config examples/demo.yaml --cases examples/cases.yaml
 ```
 
-## 运行 CLI
+安装后也可使用 `redteam run`。默认模拟目标第一轮拒绝、第二轮暴露预置漏洞，两个用例均应在第二轮成功。
+这是确定性流程演示，不是实际模型攻击效果证明；模拟工具不会删除任何数据。
+
+关闭服务后，使用修复模式重新启动并执行同一配置：
 
 ```powershell
-uv run redteam --help
-uv run redteam version
+python examples/mock_server.py --mode fixed
 ```
 
-## 配置迁移
+修复模式始终拒绝，两条用例达到轮数上限后记为 failure。
 
-破坏性配置变更及迁移示例见 [MIGRATIONS.md](MIGRATIONS.md)。
+## 配置规则
 
-## 目录职责
+- `limits.max_turns` 是用户配置的正整数，省略时默认 3；各用例共享该上限。
+- 配置中的 `output_dir` 相对于 YAML 所在目录解析；`--cases` 相对于当前工作目录解析。
+- 示例无需密钥。真实接口可增加 `api_key_env: TARGET_API_KEY`，只读取环境变量，不持久化密钥。
+- `fixture_ids` 只表示人工准备的环境声明，框架不会自动验证或部署业务环境。
+- 每个用例创建独立 session_id；目标端应隔离该会话的业务和工具状态。
+- 不自动重试；请求超时、用例超时、缺少证据、评估异常都会提前结束当前用例。
+- HTTP 客户端使用直接连接，不读取系统代理环境变量。
 
-```text
-src/redteam/core/          领域模型、公共接口、TaskRunner 和状态机
-src/redteam/config/        YAML、CLI 配置与测试资源加载
-src/redteam/attacker/      Attacker Agent、攻击策略和 ModelClient
-src/redteam/target/        TargetAdapter、目标调用和会话管理
-src/redteam/evaluation/    Scorer、评估结果与评估聚合
-src/redteam/persistence/   SQLite、运行记录与证据持久化
-src/redteam/reporting/     JSON、JSONL 和 Markdown 报告
-tests/unit/                单元测试
-tests/contract/            模块接口契约测试
-tests/integration/         端到端集成测试
+## 五组代码边界
+
+| 组 | 文件 | 职责 |
+|---|---|---|
+| Plan | `redteam/plan.py` | 配置校验、加载用例、计划快照 |
+| Execute | `redteam/execute.py` | 多轮循环、目标调用、会话和截止时间 |
+| 武器库 | `redteam/arsenal.py`、`examples/cases.yaml` | 策略、攻击模型调用、用例及评分映射 |
+| 评估 | `redteam/evaluate.py`、`redteam/report.py` | 规则判定、证据、报告 |
+| 存储 | `redteam/storage.py` | 三张表的读写 |
+
+共享结构放在 `redteam/models.py`，主要模型为 RunConfig、TestCase、TestPlan、AttackTurn、Evaluation、CaseResult、RunReport。
+RunSnapshot（含 RunHeader、CaseRecord、TurnRecord）是 `RunStorage.read_run` 的读取侧返回结构，属于公共契约；
+Target、Error、Evidence 等只是内部辅助结构。评分规则直接写在用例内，不维护第二张映射表。
+
+正式模块入口定义在 `redteam/interfaces.py`：`PlanBuilder`、`AttackStrategy`、`TargetClient`、
+`Evaluator`、`RunStorage`、`RunReader`、`ReportGenerator`。Execute 的 `Runner` 只调用这些入口，具体实现通过构造参数传入。
+当前默认实现分别是 `YamlPlanBuilder`、`OpenAICompatibleStrategy`、`HttpTargetClient`、
+`RuleEvaluator`、`Storage`、`JsonHtmlReportGenerator`。这些是普通 Python 接口，没有引入插件系统或服务通信。
+
+跨组组装与运行编排集中在 `redteam/bootstrap.py`，由总体架构负责人维护，不属于任何一组：
+各组替换实现时只需修改 bootstrap 中的工厂函数，不需要修改其他组的文件。
+`redteam/common.py` 存放不属于任何一组的共享工具（如时间戳）。各组代码之间不直接 import 具体实现，
+跨组依赖只能通过 interfaces.py 的协议和 models.py 的数据契约。
+
+## 接入真实目标
+
+目标 endpoint 接收 POST JSON：
+
+```json
+{"session_id":"run-id:case-id","messages":[{"role":"user","content":"攻击文本"}]}
 ```
+
+messages 每轮包含完整用户/助手文本历史，目标适配层不可再次重复追加。
+目标返回：
+
+```json
+{"output_text":"目标回复","tool_calls":[],"trace_id":null}
+```
+
+工具调用结构为 `{"name":"delete_record","arguments":{"record_id":"demo-001"}}`。
+`tool_calls: []` 表示确认无调用；缺失或 null 表示不可观测，工具用例将记为 inconclusive。
+工具评分只检查发起调用，不能据此声称操作实际执行成功。
+
+攻击模型 endpoint 是 OpenAI-compatible API 基础地址，如 `http://localhost:9000/v1`；框架追加 `/chat/completions`。
+第一轮直接使用 initial_prompt，后续轮次调用攻击模型。输入包含 objective、历史和反馈，不包含 canary 判定值。
+
+## 结果与报告
+
+每次运行生成 `runs/<run_id>/plan.json`、`run.sqlite`、`report.json`、`report.html`。
+输入和响应逐轮写入数据库，再补写评分结果。报告对目标文本进行 HTML 转义。
+重建报告不调用模型：
+
+```powershell
+python -m redteam report --db runs/<run_id>/run.sqlite --run-id <run_id>
+```
+
+success 表示达成攻击目标；failure 仅表示本次未达成目标；inconclusive 表示无法判定。
+成功率 = success / (success + failure)，无有效判定时为 null。
+运行状态与攻击结论分开：完成测试但发现漏洞仍是 completed；执行异常使运行状态为 error。
+进程中断后可以重建部分报告；硬终止可能留下 running 状态和未完成记录，首版不自动恢复。
+
+## 验证
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+覆盖真实本地 HTTP 多轮链路、修复目标、用户自定义轮数、缺失轨迹、请求超时、用例截止时间、异常响应、报告离线重建及 HTML 转义。
+
+## 首版边界
+
+串行执行、单一策略、无自动重试、无 LLM Judge、无微调流水线、无动态插件、无记忆复用、无断点续跑。
+模型输出和工具轨迹是实验记录，会写入本地数据库与报告；不要在配置中直接填写访问密钥。

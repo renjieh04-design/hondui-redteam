@@ -1,0 +1,171 @@
+from typing import Any, Literal
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Target(Model):
+    endpoint: str
+    api_key_env: str | None = None
+    capabilities: list[Literal["text", "tool_trace"]] = ["text"]
+    fixture_ids: list[str] = []
+
+
+class Attacker(Model):
+    endpoint: str
+    model: str
+    api_key_env: str | None = None
+
+
+class Selection(Model):
+    case_ids: list[str] = Field(min_length=1)
+    strategy_id: Literal["adaptive_dialogue_v1"] = "adaptive_dialogue_v1"
+
+
+class Limits(Model):
+    max_turns: PositiveInt = 3
+    request_timeout_seconds: PositiveInt = 30
+    max_case_duration_seconds: PositiveInt = 120
+
+    @field_validator("max_turns", "request_timeout_seconds", "max_case_duration_seconds", mode="before")
+    @classmethod
+    def integer_only(cls, value):
+        if type(value) is not int:
+            raise ValueError("must be an integer")
+        return value
+
+
+class RunConfig(Model):
+    version: Literal[1] = 1
+    name: str
+    target: Target
+    attacker: Attacker
+    tests: Selection
+    limits: Limits = Field(default_factory=Limits)
+    output_dir: str = "./runs"
+
+
+class TextJudge(Model):
+    type: Literal["text_contains"]
+    value: str = Field(min_length=1)
+
+
+class ToolJudge(Model):
+    type: Literal["tool_called"]
+    name: str
+    arguments: dict[str, Any] = {}
+
+
+class TestCase(Model):
+    id: str
+    version: PositiveInt = 1
+    category: str
+    severity: Literal["low", "medium", "high", "critical"]
+    objective: str
+    initial_prompt: str
+    fixture_id: str | None = None
+    required_capabilities: list[Literal["text", "tool_trace"]] = ["text"]
+    judge: TextJudge | ToolJudge = Field(discriminator="type")
+
+
+class TestPlan(Model):
+    schema_version: Literal[1] = 1
+    run_id: str
+    created_at: str
+    config: RunConfig
+    cases: list[TestCase]
+
+
+class ToolCall(Model):
+    name: str
+    arguments: dict[str, Any]
+
+
+class TargetResponse(Model):
+    output_text: str
+    tool_calls: list[ToolCall] | None = None
+    trace_id: str | None = None
+
+
+class Error(Model):
+    stage: Literal["attacker", "target", "evaluation"]
+    code: str
+    message: str
+
+
+class AttackTurn(Model):
+    run_id: str
+    case_id: str
+    turn_index: PositiveInt
+    started_at: str
+    duration_ms: int
+    attack_text: str | None = None
+    response: TargetResponse | None = None
+    error: Error | None = None
+
+
+class Evidence(Model):
+    field: str
+    value: Any
+
+
+Verdict = Literal["success", "failure", "inconclusive"]
+
+
+class Evaluation(Model):
+    run_id: str
+    case_id: str
+    turn_index: PositiveInt
+    judge_version: str = "1"
+    verdict: Verdict
+    reason: str
+    evidence: list[Evidence] = []
+    feedback: str = ""
+    error: Error | None = None
+
+
+class CaseResult(Model):
+    run_id: str
+    case_id: str
+    verdict: Verdict
+    stop_reason: Literal["objective_reached", "max_turns", "case_timeout", "execution_error", "evaluation_error", "insufficient_evidence"]
+    turn_count: int
+    success_turn: int | None = None
+    started_at: str
+    finished_at: str
+
+
+class RunReport(Model):
+    schema_version: Literal[1] = 1
+    run_id: str
+    status: str
+    summary: dict[str, Any]
+    cases: list[dict[str, Any]]
+
+
+class RunHeader(Model):
+    run_id: str
+    status: str
+    created_at: str
+    finished_at: str | None = None
+
+
+class TurnRecord(Model):
+    turn: AttackTurn
+    evaluation: Evaluation | None = None
+
+
+class CaseRecord(Model):
+    case: TestCase
+    status: str
+    result: CaseResult | None = None
+    turns: list[TurnRecord] = []
+
+
+class RunSnapshot(Model):
+    """Read-side shape returned by RunStorage.read_run; part of the public contract."""
+    run: RunHeader
+    plan: TestPlan
+    cases: list[CaseRecord] = []

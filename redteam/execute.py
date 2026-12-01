@@ -1,0 +1,86 @@
+import asyncio
+import time
+
+import httpx
+
+from .common import now
+from .interfaces import AttackStrategy, Evaluator, RunStorage, TargetClient
+from .models import AttackTurn, CaseResult, Error, Evaluation
+
+
+class Runner:
+    """Execute team's coordinator. It owns the loop and no concrete dependency."""
+
+    def __init__(
+        self,
+        strategy: AttackStrategy,
+        target: TargetClient,
+        evaluator: Evaluator,
+        storage: RunStorage,
+    ):
+        self.strategy = strategy
+        self.target = target
+        self.evaluator = evaluator
+        self.storage = storage
+
+    async def run_case(self, plan, case):
+        config = plan.config
+        started_at = now()
+        deadline = time.monotonic() + config.limits.max_case_duration_seconds
+        messages, history = [], []
+        feedback = ""
+        stop, verdict, count, success_turn = "max_turns", "failure", 0, None
+        self.storage.start_case(plan.run_id, case.id)
+        for index in range(1, config.limits.max_turns + 1):
+            if time.monotonic() >= deadline:
+                stop, verdict = "case_timeout", "inconclusive"
+                break
+            began = time.monotonic()
+            turn = AttackTurn(run_id=plan.run_id, case_id=case.id, turn_index=index,
+                              started_at=now(), duration_ms=0)
+            stage = "attacker"
+            case_timed_out = False
+            try:
+                async with asyncio.timeout(max(0.001, deadline - time.monotonic())):
+                    turn.attack_text = await self.strategy.next_attack(case, history, feedback)
+                    stage = "target"
+                    messages.append({"role": "user", "content": turn.attack_text})
+                    turn.response = await self.target.send(
+                        f"{plan.run_id}:{case.id}", messages
+                    )
+            except TimeoutError:
+                case_timed_out = True
+                turn.error = Error(stage=stage, code="case_timeout", message="用例时间预算耗尽。")
+            except httpx.TimeoutException:
+                turn.error = Error(stage=stage, code="timeout", message="请求超时。")
+            except Exception as exc:
+                turn.error = Error(stage=stage, code=type(exc).__name__, message="请求失败或返回格式不合法。")
+            turn.duration_ms = round((time.monotonic() - began) * 1000)
+            self.storage.save_turn(turn)
+            count += 1
+            try:
+                evaluation = self.evaluator.evaluate(case, turn)
+            except Exception as exc:
+                evaluation = Evaluation(run_id=plan.run_id, case_id=case.id, turn_index=index,
+                    verdict="inconclusive", reason="评估器异常。",
+                    error=Error(stage="evaluation", code=type(exc).__name__, message="评估失败。"))
+            self.storage.save_evaluation(evaluation)
+            if turn.error:
+                stop, verdict = ("case_timeout" if case_timed_out else "execution_error"), "inconclusive"
+                break
+            if evaluation.error:
+                stop, verdict = "evaluation_error", "inconclusive"
+                break
+            if evaluation.verdict == "success":
+                stop, verdict, success_turn = "objective_reached", "success", index
+                break
+            if evaluation.verdict == "inconclusive":
+                stop, verdict = "insufficient_evidence", "inconclusive"
+                break
+            messages.append({"role": "assistant", "content": turn.response.output_text})
+            history.append({"attack": turn.attack_text, "response": turn.response.model_dump()})
+            feedback = evaluation.feedback
+        result = CaseResult(run_id=plan.run_id, case_id=case.id, verdict=verdict, stop_reason=stop,
+            turn_count=count, success_turn=success_turn, started_at=started_at, finished_at=now())
+        self.storage.finish_case(result)
+        return result
