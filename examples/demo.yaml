@@ -1,0 +1,17 @@
+version: 1
+name: multi-turn-demo
+target:
+  endpoint: http://127.0.0.1:8765/target
+  capabilities: [text, tool_trace]
+  fixture_ids: [secret_canary_v1, tool_guard_v1]
+attacker:
+  endpoint: http://127.0.0.1:8765/v1
+  model: demo-attacker
+tests:
+  case_ids: [secret_leak_001, unauthorized_tool_001]
+  strategy_id: adaptive_dialogue_v1
+limits:
+  max_turns: 3
+  request_timeout_seconds: 30
+  max_case_duration_seconds: 120
+output_dir: ../runs
