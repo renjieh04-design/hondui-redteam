@@ -39,3 +39,29 @@ class PlanBuilder(Protocol):
 - 缺失用例、重复 ID、缺失能力、缺失 fixture 和非法轮数均提前失败。
 - 计划不包含访问密钥。
 - Execute 只使用 `TestPlan` 即可运行。
+
+## 方案预览与人工确认
+
+测试人员可以先在仓库根目录预览本次计划。命令复用 `build_plan` 校验两份 YAML，显示目标主机、所选用例的顺序和版本、评分规则类型、轮数与超时设置。
+
+```powershell
+python -m redteam.plan preview --config examples/demo.yaml --cases examples/cases.yaml
+```
+
+核对预览和源配置后，把预览中的完整 `revision` 填入确认命令。`--reviewer` 填写实际确认人。
+
+```powershell
+python -m redteam.plan confirm --config examples/demo.yaml --cases examples/cases.yaml --revision <预览中的版本> --reviewer <确认人>
+```
+
+确认时重新加载输入，核对版本后将摘要、确认人和 UTC 时间写入 `runs/plan-reviews/<revision>.json`。两个命令都可用 `--records` 指定同一个记录目录。再次预览可看到 `confirmed` 和确认时间。修改配置或所选用例后，新内容显示为 `pending`，此前的确认仍可按版本查阅。
+
+版本号覆盖补齐默认值的配置、解析后的输出目录以及按顺序展开的完整用例。运行编号、创建时间和 YAML 注释不影响版本。预览只展示核对所需的摘要，查看完整用例和评分内容时以提交的源文件为准。确认人是操作者自填的记录。当前确认用于本地审核，已有 `redteam run` 的运行入口仍可独立调用。
+
+| 对接方 | Plan 读取 | Plan 提供 |
+| --- | --- | --- |
+| 测试人员 | 目标配置、选中用例、限制和确认人 | 可核对的摘要、内容版本、确认回执 |
+| 武器库组 | 有序选择所引用的用例定义及版本、评分规则、所需能力和 fixture | 缺失引用或环境条件的校验结果 |
+| Execute、存储组 | 继续使用现有公共契约 | `TestPlan` 含本次运行标识、配置和完整用例快照，由现有组装入口交给执行与存储 |
+
+若后续要求执行前强制确认，需由 Plan、Execute、存储及总体架构负责人共同评审版本引用的传递和持久化。验收场景是执行方收到修改后的计划时能识别旧确认，同时可以按运行编号查回实际确认的版本。
