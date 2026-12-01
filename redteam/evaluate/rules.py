@@ -1,4 +1,4 @@
-from .models import Evaluation, Evidence
+from ..models import Evaluation, Evidence
 
 
 def evaluate(case, turn) -> Evaluation:

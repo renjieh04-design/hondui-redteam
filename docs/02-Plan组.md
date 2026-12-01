@@ -11,7 +11,7 @@ class PlanBuilder(Protocol):
     def build(self, config_path: Path, cases_path: Path) -> TestPlan: ...
 ```
 
-当前实现位于 `redteam/plan.py`。
+当前实现位于 `redteam/plan/`，包入口 `__init__.py` 导出 `YamlPlanBuilder` 和 `build_plan`。
 
 ## 输入与输出
 

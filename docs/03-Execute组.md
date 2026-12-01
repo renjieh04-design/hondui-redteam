@@ -2,7 +2,8 @@
 
 ## 目标与依赖
 
-Execute 执行 `TestPlan`，管理多轮循环、会话、超时、停止条件和调用顺序。核心为 `redteam/execute.py` 的 `Runner`：
+Execute 执行 `TestPlan`，管理多轮循环、会话、超时、停止条件和调用顺序。核心为 `redteam/execute/` 的 `Runner`
+（包入口同时导出目标适配器 `HttpTargetClient`）：
 
 当前 Runner 是验证流程所需的最小实现。本文固定其外部依赖和运行语义，不规定 Execute 组后续内部调度、适配器组织或代码分层。组内可自行设计优化，但不能破坏公共契约。
 
@@ -45,7 +46,8 @@ async def send(session_id: str, messages: list[dict[str, str]]) -> TargetRespons
 当前实现支持串行多轮执行、HTTP 目标调用、会话隔离、请求与用例超时以及停止判断。Execute 不读取原始用例、不实现攻击策略、不自行评分。并发、流式响应、更多目标适配器及内部调度方式，由 Execute 组根据实际目标自行设计优化。
 
 运行编排（`run_plan`）和默认实现的组装位于 `redteam/bootstrap.py`，不属于 Execute 组；
-`redteam/execute.py` 只有 `Runner`，不 import 其他组的任何具体实现，其他组替换实现不需要修改 Execute 的代码。
+`redteam/execute/` 只有 `Runner` 和 `HttpTargetClient`，不 import 其他组的任何具体实现，
+其他组替换实现不需要修改 Execute 的代码。
 
 ## 验收标准
 

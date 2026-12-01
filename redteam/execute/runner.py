@@ -3,9 +3,9 @@ import time
 
 import httpx
 
-from .common import now
-from .interfaces import AttackStrategy, Evaluator, RunStorage, TargetClient
-from .models import AttackTurn, CaseResult, Error, Evaluation
+from ..common import now
+from ..interfaces import AttackStrategy, Evaluator, RunStorage, TargetClient
+from ..models import AttackTurn, CaseResult, Error, Evaluation
 
 
 class Runner:

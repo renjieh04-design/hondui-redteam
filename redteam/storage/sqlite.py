@@ -1,7 +1,7 @@
 import json
 import sqlite3
-from .common import now
-from .models import AttackTurn, CaseRecord, CaseResult, Evaluation, RunHeader, RunSnapshot, TestPlan, TurnRecord
+from ..common import now
+from ..models import AttackTurn, CaseRecord, CaseResult, Evaluation, RunHeader, RunSnapshot, TestPlan, TurnRecord
 
 
 class Storage:

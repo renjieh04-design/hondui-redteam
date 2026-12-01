@@ -1,7 +1,7 @@
 import os
 import httpx
 
-from .models import TargetResponse
+from ..models import TargetResponse
 
 
 class HttpTargetClient:

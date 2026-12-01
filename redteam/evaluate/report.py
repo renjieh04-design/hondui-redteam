@@ -2,8 +2,8 @@ import json
 from pathlib import Path
 from typing import Callable
 from jinja2 import Environment
-from .interfaces import RunReader
-from .models import RunReport
+from ..interfaces import RunReader
+from ..models import RunReport
 
 
 def render_report(reader: RunReader, run_id: str, output_dir: Path) -> RunReport:

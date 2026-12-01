@@ -43,11 +43,14 @@ python examples/mock_server.py --mode fixed
 
 | 组 | 文件 | 职责 |
 |---|---|---|
-| Plan | `redteam/plan.py` | 配置校验、加载用例、计划快照 |
-| Execute | `redteam/execute.py` | 多轮循环、目标调用、会话和截止时间 |
-| 武器库 | `redteam/arsenal.py`、`examples/cases.yaml` | 策略、攻击模型调用、用例及评分映射 |
-| 评估 | `redteam/evaluate.py`、`redteam/report.py` | 规则判定、证据、报告 |
-| 存储 | `redteam/storage.py` | 三张表的读写 |
+| Plan | `redteam/plan/` | 配置校验、加载用例、计划快照 |
+| Execute | `redteam/execute/` | 多轮循环、目标调用、会话和截止时间 |
+| 武器库 | `redteam/arsenal/`、`examples/cases.yaml` | 策略、攻击模型调用、用例及评分映射 |
+| 评估 | `redteam/evaluate/` | 规则判定、证据、报告 |
+| 存储 | `redteam/storage/` | 三张表的读写 |
+
+五个组各占一个包，包的 `__init__.py` 是组对外唯一入口，包内文件由各组自由组织；
+`tests/test_boundaries.py` 自动检查组间不直接互相 import，第二个测试保证各组对外入口完整。
 
 共享结构放在 `redteam/models.py`，主要模型为 RunConfig、TestCase、TestPlan、AttackTurn、Evaluation、CaseResult、RunReport。
 RunSnapshot（含 RunHeader、CaseRecord、TurnRecord）是 `RunStorage.read_run` 的读取侧返回结构，属于公共契约；

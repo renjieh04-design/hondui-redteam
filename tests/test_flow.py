@@ -11,7 +11,7 @@ from redteam.models import Limits
 from redteam.plan import build_plan
 from redteam.bootstrap import run_plan, run_case
 from redteam.storage import Storage
-from redteam.report import render_report
+from redteam.evaluate import JsonHtmlReportGenerator
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,7 +47,7 @@ class FlowTests(unittest.TestCase):
                     server.server_close()
                     thread.join()
                 # Server is stopped: report rebuilding must not call target.
-                report = render_report(Storage(output / "run.sqlite"), plan.run_id, output)
+                report = JsonHtmlReportGenerator(Storage).generate(output / "run.sqlite", plan.run_id, output)
                 self.assertEqual(report.summary[expected], 2)
                 self.assertTrue(all(c["result"]["turn_count"] == turns for c in report.cases))
                 self.assertEqual(report.status, "completed")
@@ -80,7 +80,7 @@ class FlowTests(unittest.TestCase):
                 self.assertEqual(result.turn_count, 1)
                 storage.finish_run(plan.run_id, "completed")
                 storage.close()
-                report = render_report(Storage(Path(directory) / "run.sqlite"), plan.run_id, Path(directory))
+                report = JsonHtmlReportGenerator(Storage).generate(Path(directory) / "run.sqlite", plan.run_id, Path(directory))
                 self.assertIsNone(report.summary["attack_success_rate"])
                 self.assertNotIn("<script>", (Path(directory) / "report.html").read_text(encoding="utf-8"))
 

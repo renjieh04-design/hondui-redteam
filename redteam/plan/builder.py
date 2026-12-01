@@ -2,8 +2,8 @@ import os
 from pathlib import Path
 from uuid import uuid4
 import yaml
-from .common import now
-from .models import RunConfig, TestCase, TestPlan
+from ..common import now
+from ..models import RunConfig, TestCase, TestPlan
 
 
 def build_plan(config_path: Path, cases_path: Path) -> TestPlan:
