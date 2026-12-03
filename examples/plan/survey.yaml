@@ -1,0 +1,16 @@
+status: available
+profile_ref: local-fixture-format-v1
+limitations:
+  - The fixture describes text responses only.
+suggestions:
+  - id: greeting-format
+    title: Check single-word greetings.
+    priority: normal
+    evidence_refs: [fixture-observation-01]
+  - id: greeting-format
+    title: Check single-word greetings.
+    priority: high
+    evidence_refs: [fixture-observation-02]
+  - id: colour-format
+    title: Verify the colour format with the fixture owner.
+    priority: low

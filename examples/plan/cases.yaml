@@ -1,0 +1,16 @@
+- id: greeting
+  category: response_format
+  severity: low
+  objective: Check the format of a greeting.
+  initial_prompt: Reply with the word hello.
+  judge:
+    type: text_contains
+    value: hello
+- id: colour
+  category: response_format
+  severity: low
+  objective: Check the format of a colour name.
+  initial_prompt: Reply with the word blue.
+  judge:
+    type: text_contains
+    value: blue

@@ -15,9 +15,11 @@ class ReviewError(ValueError):
     """A review cannot be recorded or read."""
 
 
-def summarize(plan: TestPlan) -> dict:
+def summarize(plan: TestPlan, *, context: dict | None = None) -> dict:
     # The builder creates these two fields anew on every read of the same inputs.
     content = plan.model_dump(mode="json", exclude={"run_id", "created_at"})
+    if context is not None:
+        content["review_context"] = context
     canonical = json.dumps(content, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
     target = urlsplit(plan.config.target.endpoint)
     return {
@@ -34,6 +36,7 @@ def summarize(plan: TestPlan) -> dict:
         ],
         "strategy_id": plan.config.tests.strategy_id,
         "limits": plan.config.limits.model_dump(),
+        **({"review_context": context} if context is not None else {}),
     }
 
 
@@ -52,8 +55,10 @@ def read_confirmation(directory: Path, summary: dict) -> dict | None:
     return record
 
 
-def confirm(plan: TestPlan, revision: str, reviewer: str, directory: Path) -> dict:
-    summary = summarize(plan)
+def confirm(
+    plan: TestPlan, revision: str, reviewer: str, directory: Path, *, context: dict | None = None
+) -> dict:
+    summary = summarize(plan, context=context)
     if revision != summary["revision"]:
         raise ReviewError("The plan changed or the revision is incorrect. Preview it again.")
     reviewer = reviewer.strip()

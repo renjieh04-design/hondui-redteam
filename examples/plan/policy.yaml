@@ -1,0 +1,6 @@
+# Use with the fixed local inputs in this directory.
+scenario: response_format
+expected_cases: 2
+priority: normal
+request_budget: 3
+use_survey: true
