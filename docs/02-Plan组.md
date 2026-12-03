@@ -65,3 +65,38 @@ python -m redteam.plan confirm --config examples/demo.yaml --cases examples/case
 | Execute、存储组 | 继续使用现有公共契约 | `TestPlan` 含本次运行标识、配置和完整用例快照，由现有组装入口交给执行与存储 |
 
 若后续要求执行前强制确认，需由 Plan、Execute、存储及总体架构负责人共同评审版本引用的传递和持久化。验收场景是执行方收到修改后的计划时能识别旧确认，同时可以按运行编号查回实际确认的版本。
+
+## Plan 配置与回执联调
+
+下面的样例使用两条固定格式用例，展示配置审核、交接登记和回执查询。Plan 配置通过独立的 YAML 加载，`RunConfig` 和 `TestPlan` 继续按公共接口使用。配置提交给测试人员确认时，选中用例、轮数、预算、优先级和已导入的测绘摘要一起计入版本。
+
+```powershell
+$planArgs = @('--config', 'examples/plan/config.yaml', '--cases', 'examples/plan/cases.yaml',
+    '--policy', 'examples/plan/policy.yaml', '--survey', 'examples/plan/survey.yaml')
+$preview = python -m redteam.plan preview @planArgs | ConvertFrom-Json
+$revision = $preview.plan.revision
+python -m redteam.plan confirm @planArgs --revision $revision --reviewer 'fixture reviewer'
+$task = python -m redteam.plan register @planArgs --revision $revision | ConvertFrom-Json
+python -m redteam.plan status --task-id $task.task_id
+```
+
+`request_budget` 是目标请求次数的上限。预览用「选中用例数 × 每条最多轮数」估算，预算不足时退回。可选的 `expected_cases` 用于复核选择数量。优先级取 `high`、`normal` 或 `low`，默认 `normal`。开启 `use_survey` 后可导入已有的资料。重复建议按 ID 合并，按最高优先级排序，分别标明缺失的依据及画像引用。
+
+`register` 对当前确认版本登记一个本地任务号。将执行方或评估方提供的回执保存为 YAML 或 JSON，然后通过 `python -m redteam.plan record --receipt receipt.yaml` 导入。登记、导入和查询命令均可用 `--ledger` 指定同一文件，默认路径为 `runs/plan-workflow.sqlite`。此流程使用人工登记和回执导入，保存任务号、版本、计数和报告引用。
+
+```yaml
+task_id: <register 输出的 task_id>
+sequence: 1
+event:
+  kind: accepted
+  run_id: run_fixture_01
+```
+
+| 回执 | 数据 |
+| --- | --- |
+| `accepted`、`rejected` | 接单携带 `run_id`，拒单携带 `reason`。 |
+| `progress` | `run_id`、累计 `finished_cases` 和累计 `requests_used`。 |
+| `cancel_requested`、`finished` | 取消申请携带原因。收尾携带累计计数、运行号、`status` 和 `reason`。状态可取 `completed`、`cancelled`、`failed` 或 `budget_exhausted`。 |
+| `report_requested`、`report_failed`、`report_ready` | 报告登记、失败原因或本地 JSON 报告路径。相对路径以回执文件所在目录为基准。可用 `report-status --task-id` 查询。 |
+
+每个任务的回执从 1 开始连续编号。同序号、同内容的回执可重复导入，冲突回执会被拒绝。取消申请和取消完成分别记录，部分完成的数据保留。报告位置会与已登记的运行号核对，任务收尾与报告生成分别展示状态。对实时执行、跨组写入权限和公共回执契约的联调由各组共同验收。

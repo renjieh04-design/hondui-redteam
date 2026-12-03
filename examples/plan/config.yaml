@@ -1,0 +1,12 @@
+name: Fixed response-format review
+target:
+  endpoint: http://127.0.0.1:8765/target
+  capabilities: [text]
+attacker:
+  endpoint: http://127.0.0.1:8765/v1
+  model: local-fixture
+tests:
+  case_ids: [greeting, colour]
+limits:
+  max_turns: 1
+output_dir: ../../runs
