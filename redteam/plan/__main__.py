@@ -8,12 +8,15 @@ from pathlib import Path
 import yaml
 
 from . import build_plan
+from .intake import prepare_draft
 from .ledger import PlanLedger, Receipt
 from .policy import load_context
 from .review import ReviewError, confirm, read_confirmation, summarize
 
 
 def _run(args) -> dict:
+    if args.command == "intake":
+        return prepare_draft(args.text, args.yaml, args.attachment, args.answer)
     if args.command == "record":
         document = yaml.safe_load(args.receipt.read_text(encoding="utf-8"))
         return PlanLedger(args.ledger).record(Receipt.model_validate(document), args.receipt.parent)
@@ -46,6 +49,11 @@ def _run(args) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Review a plan locally before execution")
     commands = parser.add_subparsers(dest="command", required=True)
+    intake = commands.add_parser("intake", help="Draft a plan from a local request and attachments")
+    intake.add_argument("--text", help="Natural-language request")
+    intake.add_argument("--yaml", type=Path, help="Structured request file")
+    intake.add_argument("--attachment", action="append", type=Path, default=[])
+    intake.add_argument("--answer", action="append", default=[], metavar="FIELD=VALUE")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", required=True, type=Path)
     common.add_argument("--cases", required=True, type=Path)
