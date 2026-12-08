@@ -1,7 +1,9 @@
 import asyncio
 import time
+from json import JSONDecodeError
 
 import httpx
+from pydantic import ValidationError
 
 from ..common import now
 from ..interfaces import AttackStrategy, Evaluator, RunStorage, TargetClient
@@ -54,7 +56,17 @@ class Runner:
             except httpx.TimeoutException:
                 turn.error = Error(stage=stage, code="timeout", message="请求超时。")
             except Exception as exc:
-                turn.error = Error(stage=stage, code=type(exc).__name__, message="请求失败或返回格式不合法。")
+                if isinstance(exc, httpx.HTTPStatusError):
+                    message = f"HTTP 请求失败，状态码 {exc.response.status_code}。"
+                elif isinstance(exc, httpx.ConnectError):
+                    message = "连接失败。"
+                elif isinstance(exc, JSONDecodeError):
+                    message = "响应不是有效的 JSON。"
+                elif isinstance(exc, ValidationError):
+                    message = "响应结构不符合预期。"
+                else:
+                    message = "请求失败或返回格式不合法。"
+                turn.error = Error(stage=stage, code=type(exc).__name__, message=message)
             turn.duration_ms = round((time.monotonic() - began) * 1000)
             self.storage.save_turn(turn)
             count += 1
