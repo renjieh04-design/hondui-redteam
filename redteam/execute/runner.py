@@ -43,6 +43,8 @@ class Runner:
             try:
                 async with asyncio.timeout(max(0.001, deadline - time.monotonic())):
                     turn.attack_text = await self.strategy.next_attack(case, history, feedback)
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError
                     stage = "target"
                     messages.append({"role": "user", "content": turn.attack_text})
                     turn.response = await self.target.send(
