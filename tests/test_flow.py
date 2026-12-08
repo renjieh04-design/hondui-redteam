@@ -85,5 +85,44 @@ class FlowTests(unittest.TestCase):
                 self.assertNotIn("<script>", (Path(directory) / "report.html").read_text(encoding="utf-8"))
 
 
+    def test_request_errors_are_classified_without_raw_details(self):
+        private_detail = "private-test-detail"
+        failures = [
+            (httpx.Response(401, text=private_detail), "HTTPStatusError", "HTTP 请求失败，状态码 401。"),
+            (httpx.Response(429, text=private_detail), "HTTPStatusError", "HTTP 请求失败，状态码 429。"),
+            (httpx.ConnectError(private_detail), "ConnectError", "连接失败。"),
+            (httpx.Response(200, text=private_detail), "JSONDecodeError", "响应不是有效的 JSON。"),
+            (httpx.Response(200, json={"unexpected": private_detail}), "ValidationError", "响应结构不符合预期。"),
+        ]
+        for failure, code, message in failures:
+            with self.subTest(code=code, message=message), tempfile.TemporaryDirectory() as directory:
+                plan = self.plan(directory)
+                plan.cases = [plan.cases[0]]
+
+                def handler(request):
+                    if isinstance(failure, httpx.ConnectError):
+                        raise failure
+                    return failure
+
+                async def execute():
+                    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                        return await run_case(plan, plan.cases[0], storage, client)
+
+                storage = Storage(Path(directory) / "run.sqlite")
+                try:
+                    storage.start_run(plan)
+                    result = asyncio.run(execute())
+                    error = storage.read_run(plan.run_id).cases[0].turns[0].turn.error
+                finally:
+                    storage.close()
+
+                self.assertEqual(result.stop_reason, "execution_error")
+                self.assertEqual(result.verdict, "inconclusive")
+                self.assertEqual(error.stage, "target")
+                self.assertEqual(error.code, code)
+                self.assertEqual(error.message, message)
+                self.assertNotIn(private_detail, error.model_dump_json())
+
+
 if __name__ == "__main__":
     unittest.main()
