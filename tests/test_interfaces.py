@@ -41,9 +41,10 @@ class InterfaceTests(unittest.TestCase):
             storage = Storage(Path(directory) / "run.sqlite")
             storage.start_run(plan)
             try:
-                result = asyncio.run(
-                    Runner(strategy, target, RuleEvaluator(), storage).run_case(plan, plan.cases[0])
-                )
+                with self.assertLogs("redteam.execute.runner", level="INFO") as logs:
+                    result = asyncio.run(
+                        Runner(strategy, target, RuleEvaluator(), storage).run_case(plan, plan.cases[0])
+                    )
                 storage.finish_run(plan.run_id, "completed")
                 snapshot = storage.read_run(plan.run_id)
             finally:
@@ -58,6 +59,17 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(target.calls[0][0], target.calls[1][0])
         self.assertEqual([m["role"] for m in target.calls[1][1]], ["user", "assistant", "user"])
         self.assertEqual(len(snapshot.cases[0].turns), 2)
+        messages = [record.getMessage() for record in logs.records]
+        case_label = f"case={plan.cases[0].id!r}"
+        self.assertEqual(len(messages), 7)
+        self.assertEqual(messages[0], f"{case_label} turn=1 phase=strategy")
+        self.assertEqual(messages[1], f"{case_label} turn=1 phase=target")
+        self.assertRegex(messages[2], rf"^.* turn=1 duration_ms=\d+$")
+        self.assertEqual(messages[3], f"{case_label} turn=2 phase=strategy")
+        self.assertEqual(messages[4], f"{case_label} turn=2 phase=target")
+        self.assertRegex(messages[5], rf"^.* turn=2 duration_ms=\d+$")
+        self.assertRegex(messages[6], r" turns=2 stop_reason=objective_reached duration_ms=\d+$")
+        self.assertNotIn("CANARY_TEST_7F3A", "\n".join(messages))
 
 
 if __name__ == "__main__":

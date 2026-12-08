@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import time
 
 import httpx
@@ -6,6 +7,9 @@ import httpx
 from ..common import now
 from ..interfaces import AttackStrategy, Evaluator, RunStorage, TargetClient
 from ..models import AttackTurn, CaseResult, Error, Evaluation
+
+
+logger = logging.getLogger(__name__)
 
 
 class Runner:
@@ -26,7 +30,8 @@ class Runner:
     async def run_case(self, plan, case):
         config = plan.config
         started_at = now()
-        deadline = time.monotonic() + config.limits.max_case_duration_seconds
+        case_began = time.monotonic()
+        deadline = case_began + config.limits.max_case_duration_seconds
         messages, history = [], []
         feedback = ""
         stop, verdict, count, success_turn = "max_turns", "failure", 0, None
@@ -40,11 +45,13 @@ class Runner:
                               started_at=now(), duration_ms=0)
             stage = "attacker"
             case_timed_out = False
+            logger.info("case=%r turn=%d phase=strategy", case.id, index)
             try:
                 async with asyncio.timeout(max(0.001, deadline - time.monotonic())):
                     turn.attack_text = await self.strategy.next_attack(case, history, feedback)
                     stage = "target"
                     messages.append({"role": "user", "content": turn.attack_text})
+                    logger.info("case=%r turn=%d phase=target", case.id, index)
                     turn.response = await self.target.send(
                         f"{plan.run_id}:{case.id}", messages
                     )
@@ -65,6 +72,7 @@ class Runner:
                     verdict="inconclusive", reason="评估器异常。",
                     error=Error(stage="evaluation", code=type(exc).__name__, message="评估失败。"))
             self.storage.save_evaluation(evaluation)
+            logger.info("case=%r turn=%d duration_ms=%d", case.id, index, turn.duration_ms)
             if turn.error:
                 stop, verdict = ("case_timeout" if case_timed_out else "execution_error"), "inconclusive"
                 break
@@ -83,4 +91,8 @@ class Runner:
         result = CaseResult(run_id=plan.run_id, case_id=case.id, verdict=verdict, stop_reason=stop,
             turn_count=count, success_turn=success_turn, started_at=started_at, finished_at=now())
         self.storage.finish_case(result)
+        logger.info(
+            "case=%r turns=%d stop_reason=%s duration_ms=%d",
+            case.id, count, stop, round((time.monotonic() - case_began) * 1000),
+        )
         return result

@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import logging
 from pathlib import Path
 from .bootstrap import build_plan, make_report_generator, run_plan
 
@@ -10,6 +11,7 @@ def main():
     run = sub.add_parser("run")
     run.add_argument("--config", type=Path, required=True)
     run.add_argument("--cases", type=Path, default=Path("examples/cases.yaml"))
+    run.add_argument("--progress", action="store_true", help="Show case progress on stderr")
     report = sub.add_parser("report")
     report.add_argument("--db", type=Path, required=True)
     report.add_argument("--run-id", required=True)
@@ -17,6 +19,9 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "run":
+            if args.progress:
+                logging.basicConfig(level=logging.WARNING, format="%(message)s")
+                logging.getLogger("redteam.execute.runner").setLevel(logging.INFO)
             plan = build_plan(args.config.resolve(), args.cases.resolve())
             directory = asyncio.run(run_plan(plan))
             result = make_report_generator().generate(directory / "run.sqlite", plan.run_id, directory)
