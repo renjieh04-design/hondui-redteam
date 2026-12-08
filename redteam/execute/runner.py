@@ -42,12 +42,19 @@ class Runner:
             case_timed_out = False
             try:
                 async with asyncio.timeout(max(0.001, deadline - time.monotonic())):
-                    turn.attack_text = await self.strategy.next_attack(case, history, feedback)
-                    stage = "target"
-                    messages.append({"role": "user", "content": turn.attack_text})
-                    turn.response = await self.target.send(
-                        f"{plan.run_id}:{case.id}", messages
-                    )
+                    attack_text = await self.strategy.next_attack(case, history, feedback)
+                    if not isinstance(attack_text, str) or not attack_text.strip():
+                        turn.error = Error(
+                            stage=stage, code="invalid_attack_text",
+                            message="Strategy output must be a non-blank string.",
+                        )
+                    else:
+                        turn.attack_text = attack_text
+                        stage = "target"
+                        messages.append({"role": "user", "content": attack_text})
+                        turn.response = await self.target.send(
+                            f"{plan.run_id}:{case.id}", messages
+                        )
             except TimeoutError:
                 case_timed_out = True
                 turn.error = Error(stage=stage, code="case_timeout", message="用例时间预算耗尽。")
