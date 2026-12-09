@@ -71,6 +71,37 @@ class InterfaceTests(unittest.TestCase):
         self.assertRegex(messages[6], r" turns=2 stop_reason=objective_reached duration_ms=\d+$")
         self.assertNotIn("CANARY_TEST_7F3A", "\n".join(messages))
 
+    def test_invalid_strategy_output_is_not_sent(self):
+        for invalid_output in ("  \t", 123):
+            with self.subTest(invalid_output=invalid_output), tempfile.TemporaryDirectory() as directory:
+                async def invalid_strategy(*args):
+                    return invalid_output
+
+                plan = build_plan(ROOT / "examples/demo.yaml", ROOT / "examples/cases.yaml")
+                plan.cases = [plan.cases[0]]
+                strategy = FakeStrategy()
+                strategy.next_attack = invalid_strategy
+                target = FakeTarget()
+                storage = Storage(Path(directory) / "run.sqlite")
+                try:
+                    storage.start_run(plan)
+                    result = asyncio.run(
+                        Runner(strategy, target, RuleEvaluator(), storage).run_case(plan, plan.cases[0])
+                    )
+                    snapshot = storage.read_run(plan.run_id)
+                finally:
+                    storage.close()
+
+                self.assertEqual(target.calls, [])
+                self.assertEqual(result.stop_reason, "execution_error")
+                self.assertEqual(result.verdict, "inconclusive")
+                self.assertEqual(len(snapshot.cases[0].turns), 1)
+                turn = snapshot.cases[0].turns[0].turn
+                self.assertIsNone(turn.attack_text)
+                self.assertIsNone(turn.response)
+                self.assertEqual(turn.error.stage, "attacker")
+                self.assertEqual(turn.error.code, "invalid_attack_text")
+
 
 if __name__ == "__main__":
     unittest.main()
