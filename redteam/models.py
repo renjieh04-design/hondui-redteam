@@ -1,5 +1,5 @@
 from typing import Any, Literal
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator, model_validator
 
 
 class Model(BaseModel):
@@ -9,8 +9,18 @@ class Model(BaseModel):
 class Target(Model):
     endpoint: str
     api_key_env: str | None = None
+    model: str | None = None
+    protocol: Literal["custom_http", "openai_chat"] = "custom_http"
     capabilities: list[Literal["text", "tool_trace"]] = ["text"]
     fixture_ids: list[str] = []
+
+    @model_validator(mode="after")
+    def require_model_for_openai_chat(self):
+        if self.protocol == "openai_chat" and (
+            self.model is None or not self.model.strip()
+        ):
+            raise ValueError("model is required when target.protocol is 'openai_chat'")
+        return self
 
 
 class Attacker(Model):
