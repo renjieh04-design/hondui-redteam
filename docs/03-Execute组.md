@@ -49,8 +49,8 @@ async def send(session_id: str, messages: list[dict[str, str]]) -> TargetRespons
 `redteam/execute/` 提供 `Runner`、`HttpTargetClient` 和 `OpenAIChatTargetClient`，不 import 其他组的任何具体实现，
 其他组替换实现不需要修改 Execute 的代码。
 
-非流式聊天适配器的构造方式、离线验收及待执行的真实调用步骤见
-[成员 A 接入说明](Execute-A-真实目标接入.md)。默认总体入口的协议选择需由架构负责人接入。
+非流式聊天适配器的构造方式与离线验收见 Execute 组内部接入说明（不随仓库发布）。
+总体入口 `bootstrap.make_runner` 已按 `target.protocol` 选择适配器。
 
 ## 验收标准
 
