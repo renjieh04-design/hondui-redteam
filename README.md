@@ -58,8 +58,9 @@ Target、Error、Evidence 等只是内部辅助结构。评分规则直接写在
 
 正式模块入口定义在 `redteam/interfaces.py`：`PlanBuilder`、`AttackStrategy`、`TargetClient`、
 `Evaluator`、`RunStorage`、`RunReader`、`ReportGenerator`。Execute 的 `Runner` 只调用这些入口，具体实现通过构造参数传入。
-当前默认实现分别是 `YamlPlanBuilder`、`OpenAICompatibleStrategy`、`HttpTargetClient`、
-`RuleEvaluator`、`Storage`、`JsonHtmlReportGenerator`。这些是普通 Python 接口，没有引入插件系统或服务通信。
+当前默认实现分别是 `YamlPlanBuilder`、`OpenAICompatibleStrategy`、`HttpTargetClient` 或
+`OpenAIChatTargetClient`（按 `target.protocol` 选择）、`RuleEvaluator`、`Storage`、`JsonHtmlReportGenerator`。
+这些是普通 Python 接口，没有引入插件系统或服务通信。
 
 跨组组装与运行编排集中在 `redteam/bootstrap.py`，由总体架构负责人维护，不属于任何一组：
 各组替换实现时只需修改 bootstrap 中的工厂函数，不需要修改其他组的文件。

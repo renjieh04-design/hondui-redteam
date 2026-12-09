@@ -11,10 +11,15 @@ import httpx
 
 from .arsenal import OpenAICompatibleStrategy
 from .evaluate import JsonHtmlReportGenerator, RuleEvaluator
-from .execute import HttpTargetClient, Runner
+from .execute import HttpTargetClient, OpenAIChatTargetClient, Runner
 from .models import TestPlan
 from .plan import YamlPlanBuilder
 from .storage import Storage
+
+TARGET_CLIENTS = {
+    "custom_http": HttpTargetClient,
+    "openai_chat": OpenAIChatTargetClient,
+}
 
 
 def build_plan(config_path: Path, cases_path: Path) -> TestPlan:
@@ -25,9 +30,10 @@ def build_plan(config_path: Path, cases_path: Path) -> TestPlan:
 def make_runner(plan: TestPlan, client: httpx.AsyncClient, storage) -> Runner:
     """Runner factory with the current default implementations of the other teams."""
     timeout = plan.config.limits.request_timeout_seconds
+    target_class = TARGET_CLIENTS[plan.config.target.protocol]
     return Runner(
         OpenAICompatibleStrategy(client, plan.config.attacker, timeout),
-        HttpTargetClient(client, plan.config.target, timeout),
+        target_class(client, plan.config.target, timeout),
         RuleEvaluator(),
         storage,
     )
