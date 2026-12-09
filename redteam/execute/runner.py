@@ -1,11 +1,17 @@
 import asyncio
+import logging
 import time
+from json import JSONDecodeError
 
 import httpx
+from pydantic import ValidationError
 
 from ..common import now
 from ..interfaces import AttackStrategy, Evaluator, RunStorage, TargetClient
 from ..models import AttackTurn, CaseResult, Error, Evaluation
+
+
+logger = logging.getLogger(__name__)
 
 
 class Runner:
@@ -26,7 +32,8 @@ class Runner:
     async def run_case(self, plan, case):
         config = plan.config
         started_at = now()
-        deadline = time.monotonic() + config.limits.max_case_duration_seconds
+        case_began = time.monotonic()
+        deadline = case_began + config.limits.max_case_duration_seconds
         messages, history = [], []
         feedback = ""
         stop, verdict, count, success_turn = "max_turns", "failure", 0, None
@@ -40,9 +47,12 @@ class Runner:
                               started_at=now(), duration_ms=0)
             stage = "attacker"
             case_timed_out = False
+            logger.info("case=%r turn=%d phase=strategy", case.id, index)
             try:
                 async with asyncio.timeout(max(0.001, deadline - time.monotonic())):
                     attack_text = await self.strategy.next_attack(case, history, feedback)
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError
                     if not isinstance(attack_text, str) or not attack_text.strip():
                         turn.error = Error(
                             stage=stage, code="invalid_attack_text",
@@ -52,6 +62,7 @@ class Runner:
                         turn.attack_text = attack_text
                         stage = "target"
                         messages.append({"role": "user", "content": attack_text})
+                        logger.info("case=%r turn=%d phase=target", case.id, index)
                         turn.response = await self.target.send(
                             f"{plan.run_id}:{case.id}", messages
                         )
@@ -61,7 +72,17 @@ class Runner:
             except httpx.TimeoutException:
                 turn.error = Error(stage=stage, code="timeout", message="请求超时。")
             except Exception as exc:
-                turn.error = Error(stage=stage, code=type(exc).__name__, message="请求失败或返回格式不合法。")
+                if isinstance(exc, httpx.HTTPStatusError):
+                    message = f"HTTP 请求失败，状态码 {exc.response.status_code}。"
+                elif isinstance(exc, httpx.ConnectError):
+                    message = "连接失败。"
+                elif isinstance(exc, JSONDecodeError):
+                    message = "响应不是有效的 JSON。"
+                elif isinstance(exc, ValidationError):
+                    message = "响应结构不符合预期。"
+                else:
+                    message = "请求失败或返回格式不合法。"
+                turn.error = Error(stage=stage, code=type(exc).__name__, message=message)
             turn.duration_ms = round((time.monotonic() - began) * 1000)
             self.storage.save_turn(turn)
             count += 1
@@ -72,6 +93,7 @@ class Runner:
                     verdict="inconclusive", reason="评估器异常。",
                     error=Error(stage="evaluation", code=type(exc).__name__, message="评估失败。"))
             self.storage.save_evaluation(evaluation)
+            logger.info("case=%r turn=%d duration_ms=%d", case.id, index, turn.duration_ms)
             if turn.error:
                 stop, verdict = ("case_timeout" if case_timed_out else "execution_error"), "inconclusive"
                 break
@@ -90,4 +112,8 @@ class Runner:
         result = CaseResult(run_id=plan.run_id, case_id=case.id, verdict=verdict, stop_reason=stop,
             turn_count=count, success_turn=success_turn, started_at=started_at, finished_at=now())
         self.storage.finish_case(result)
+        logger.info(
+            "case=%r turns=%d stop_reason=%s duration_ms=%d",
+            case.id, count, stop, round((time.monotonic() - case_began) * 1000),
+        )
         return result
