@@ -9,11 +9,13 @@ from wsgiref.simple_server import make_server
 
 from ..common import now
 from ..models import RunReport
-from .intake import _yaml_fields, prepare_draft
+from .exchange import GroupReceipt, PlanExchange, deliverables
+from .intake import _normalize, _yaml_fields, prepare_draft
 from .intake_handoff import IntakeRequest, save_handoff
 from .ledger import PlanLedger
 from .resources import Resources, review_resources
 from .review import ReviewError
+from .user_report import assemble_report, evaluation_receipt, report_markdown
 
 WORKBENCH = Path(__file__).with_name("workbench")
 ASSETS = {
@@ -55,6 +57,7 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
     confirmed_at = {}
     if handoff_dir is None:
         handoff_dir = ledger_path.parent / "plan-intake"
+    exchange = PlanExchange(handoff_dir)
 
     def app(environ, start_response):
         def reply(code, value, content_type="application/json"):
@@ -69,6 +72,19 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
             if route[0] == "GET" and route[1] in ASSETS:
                 name, content_type = ASSETS[route[1]]
                 return reply("200 OK", (WORKBENCH / name).read_text(encoding="utf-8"), content_type)
+            if route in {("GET", "/exchange"), ("GET", "/user-report")}:
+                query = {key: values[0] for key, values in parse_qs(environ.get("QUERY_STRING", "")).items()}
+                request_id = query.get("request_id", "").strip()
+                if route[1] == "/exchange":
+                    package = deliverables(exchange.request(request_id))
+                    group = query.get("group")
+                    if group and group not in package["deliverables"]:
+                        raise ReviewError("没有这个接收组。")
+                    return reply("200 OK", package["deliverables"][group] if group else package)
+                report = assemble_report(exchange, request_id, query.get("run_id"))
+                if query.get("format") == "markdown":
+                    return reply("200 OK", report_markdown(report), "text/plain")
+                return reply("200 OK", report)
             if route in {("GET", "/task"), ("GET", "/report")}:
                 task_id = parse_qs(environ.get("QUERY_STRING", "")).get("task_id", [""])[0].strip()
                 if not task_id:
@@ -88,9 +104,11 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
                     return reply("200 OK", {"run_id": report.run_id, "status": report.status,
                                             "summary": report.summary})
                 return reply("200 OK", {key: state.get(key) for key in TASK_FIELDS})
-            if route[0] == "POST" and route[1] in {"/draft", "/confirm", "/decode-yaml", "/handoff"}:
+            if route[0] == "POST" and route[1] in {"/draft", "/confirm", "/decode-yaml", "/handoff",
+                                                    "/returns", "/returns/run-report"}:
                 length = int(environ.get("CONTENT_LENGTH") or 0)
-                if environ.get("CONTENT_TYPE") != "application/json" or not 0 < length <= 262144:
+                limit = 2_097_152 if route[1] == "/returns/run-report" else 262144
+                if environ.get("CONTENT_TYPE") != "application/json" or not 0 < length <= limit:
                     raise ReviewError("请检查输入格式和长度。")
                 data = json.loads(environ["wsgi.input"].read(length))
                 if not isinstance(data, dict):
@@ -101,11 +119,24 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
                         raise ReviewError("请选择有效的 YAML 文件。")
                     names = {"target": "target", "target_version": "version",
                              "scenario": "scenario", "objective": "objective"}
-                    return reply("200 OK", {"fields": [[names[field], value]
-                                                       for field, value in _yaml_fields(yaml_text)
-                                                       if field in names and isinstance(value, str)]})
+                    fields = _yaml_fields(yaml_text)
+                    limits = ((field, _normalize(field, value)) for field, value in fields
+                              if field in {"max_turns", "request_budget"})
+                    return reply("200 OK", {"fields": [[names[field], value] for field, value in fields
+                                                       if field in names and isinstance(value, str)],
+                                            "limits": [[field, value] for field, value in limits if value is not None]})
                 if route[1] == "/handoff":
                     return reply("200 OK", save_handoff(IntakeRequest.model_validate(data), handoff_dir))
+                if route[1] in {"/returns", "/returns/run-report"}:
+                    if route[1] == "/returns":
+                        receipt = GroupReceipt.model_validate(data)
+                    else:
+                        report = RunReport.model_validate(data.get("report"))
+                        receipt = evaluation_receipt(data.get("request_id"), data.get("sequence"),
+                                                     data.get("mode"), data.get("source_ref"), report)
+                    exchange.receive(receipt)
+                    return reply("200 OK", {"request_id": receipt.request_id, "run_id": receipt.run_id,
+                                            "group": receipt.data.group, "sequence": receipt.sequence})
                 result = _draft(data, resources, environment)
                 if route[1] == "/confirm":
                     if data.get("revision") != result["revision"] or result["status"] != "pending_confirmation":

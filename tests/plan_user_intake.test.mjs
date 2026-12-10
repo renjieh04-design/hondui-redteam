@@ -73,3 +73,15 @@ test('does not carry an old version over when the user changes the target', () =
   const review = intake.inspect(examples[0][0], [], '', {target: '新版客服助手'});
   assert.equal(intake.handoff(review).target.version, null);
 });
+
+test('combines separate attachments and retains their source labels', () => {
+  const review = intake.inspectSources('', [
+    {name: '目标说明.txt', records: intake.parseText('目标：客服助手\n目标版本：v2')},
+    {name: '范围说明.md', records: intake.parseText('场景：售后咨询\n检查内容：订单信息可见范围')},
+  ], {});
+  assert.equal(review.pending.length, 0);
+  assert.equal(review.resolved.target.sources[0].label, '目标说明.txt');
+  assert.equal(review.resolved.scenario.sources[0].label, '范围说明.md');
+  assert.deepEqual(plain(intake.textLimits('每条最多2轮，预算3次。')),
+    [['max_turns', 2], ['request_budget', 3]]);
+});

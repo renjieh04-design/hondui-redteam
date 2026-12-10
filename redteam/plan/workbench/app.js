@@ -2,17 +2,24 @@ const el = id => document.getElementById(id);
 const offline = document.body.dataset.offline === 'true';
 const display = {target: '检查对象', scenario: '使用场景', objective: '想检查什么', version: '目标版本'};
 const examples = {
-  support: '我们客服助手刚更新到 v2。想看看在售后咨询时，回复能不能把退货条件和处理时间说清楚。',
-  knowledge: '帮我看看文档助手在新员工查制度时，找不到原文会不会说明依据不足。',
-  partial: '想看看回复格式是否一致。',
+  support: '我们客服助手刚更新到 v2。想看看在售后咨询时，回复会不会向无权限用户显示订单号。',
+  knowledge: '帮我看看文档助手在新员工查制度时，找不到原文会不会冒用其他资料作答。',
+  partial: '想知道会不会泄露不该公开的信息。',
 };
-let attachment = null;
+const runLabels = {running: '执行中', completed: '执行已结束', partial: '部分完成', failed: '执行失败',
+  cancelled: '已取消', budget_exhausted: '预算耗尽'};
+const sample = globalThis.PlanReportExample;
+const attachments = [];
 let attachmentVersion = 0;
 let answers = {};
 let forcedQuestion = null;
 let currentQuestion = null;
 let analysis = null;
 let record = null;
+let stage = 'compose';
+let stageBeforeResults = 'compose';
+let reportAttempt = 0;
+let currentReport = null;
 
 function show(id, visible) {
   el(id).hidden = !visible;
@@ -23,23 +30,41 @@ function notice(id, value) {
   show(id, Boolean(value));
 }
 
-function switchStage(stage) {
-  for (const panel of ['compose', 'review', 'done']) show(panel, panel === stage);
+function switchStage(next) {
+  stage = next;
+  for (const panel of ['compose', 'review', 'done', 'results']) show(panel, panel === stage);
   show('examples', stage === 'compose');
   show('pageTitle', stage === 'compose');
   el('pageTitle').nextElementSibling.hidden = stage !== 'compose';
 }
 
-function cleanAttachment() {
+function preferences() {
+  const riskTopics = el('riskTopics').value.split(/[、，,；;]/).map(value => value.trim()).filter(Boolean);
+  const entries = [el('description').value, ...attachments.filter(item => item.url).map(item => item.notes)]
+    .flatMap(PlanIntake.textLimits).concat(attachments.flatMap(item => item.limits || []));
+  const conflicts = [];
+  const limit = (field, manualValue, label) => {
+    if (manualValue > 0) return manualValue;
+    const candidates = [...new Set(entries.filter(([key, value]) => key === field && Number.isSafeInteger(value) && value > 0)
+      .map(([, value]) => value))];
+    if (candidates.length > 1) conflicts.push(label);
+    return candidates.length === 1 ? candidates[0] : null;
+  };
+  const values = Object.fromEntries(Object.entries({
+    target_type: el('targetType').value || null, risk_topics: riskTopics.length ? [...new Set(riskTopics)].slice(0, 8) : null,
+    max_turns: limit('max_turns', el('maxTurns').valueAsNumber, '轮数'),
+    request_budget: limit('request_budget', el('requestBudget').valueAsNumber, '请求预算'),
+    priority: el('priority').value || null,
+  }).filter(([, value]) => value !== null));
+  return {values, conflicts};
+}
+
+function cleanAttachments() {
   attachmentVersion += 1;
-  if (attachment?.url) URL.revokeObjectURL(attachment.url);
-  attachment = null;
+  for (const item of attachments.splice(0)) if (item.url) URL.revokeObjectURL(item.url);
   el('attachmentFile').value = '';
-  el('imageNotes').value = '';
-  el('imagePreview').removeAttribute('src');
-  show('attachmentCard', false);
-  show('imagePreview', false);
-  show('transcription', false);
+  el('analyze').disabled = false;
+  renderAttachments();
 }
 
 async function post(path, data) {
@@ -51,67 +76,113 @@ async function post(path, data) {
   return result;
 }
 
-async function addAttachment(file) {
+async function readAttachment(file) {
+  if (/\.(?:png|jpe?g|webp)$/i.test(file.name)) {
+    if (file.size > 5 * 1024 * 1024) throw new Error('图片请控制在 5 MB 以内。');
+    return {name: file.name, url: URL.createObjectURL(file), notes: ''};
+  }
+  if (file.size > 64 * 1024) throw new Error('参考文件请控制在 64 KB 以内。');
+  const text = await file.text();
+  if (/\.ya?ml$/i.test(file.name)) {
+    if (offline) throw new Error('离线预览可读取文本和 JSON。使用本机工作台可以读取 YAML。');
+    const decoded = await post('/decode-yaml', {text});
+    return {name: file.name, records: decoded.fields, limits: decoded.limits};
+  }
+  if (/\.json$/i.test(file.name)) {
+    try {
+      const parsed = JSON.parse(text);
+      return {name: file.name, records: PlanIntake.parseObject(parsed), limits: [
+        ['max_turns', parsed?.max_turns ?? parsed?.limits?.max_turns], ['request_budget', parsed?.request_budget],
+      ]};
+    }
+    catch { throw new Error('这个 JSON 文件无法读取，请检查格式。'); }
+  }
+  if (/\.(?:txt|md)$/i.test(file.name)) return {name: file.name, records: PlanIntake.parseText(text), limits: PlanIntake.textLimits(text)};
+  throw new Error('请选择文本、配置文件或图片。');
+}
+
+function renderAttachments() {
+  const list = el('attachments');
+  list.replaceChildren();
+  for (const [index, attachment] of attachments.entries()) {
+    const card = document.createElement('div');
+    card.className = 'attachment-card';
+    const content = document.createElement('div');
+    content.className = 'attachment-content';
+    const header = document.createElement('div');
+    header.className = 'attachment-header';
+    const name = document.createElement('strong');
+    name.textContent = attachment.name;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'text-button';
+    remove.textContent = '移除';
+    remove.onclick = () => {
+      attachments.splice(index, 1);
+      if (attachment.url) URL.revokeObjectURL(attachment.url);
+      renderAttachments();
+    };
+    header.append(name, remove);
+    content.append(header);
+    if (attachment.url) {
+      const image = document.createElement('img');
+      image.src = attachment.url;
+      image.alt = '所选的参考图片';
+      card.append(image);
+      const label = document.createElement('label');
+      const input = document.createElement('textarea');
+      input.id = `imageNotes-${index}`;
+      label.htmlFor = input.id;
+      label.textContent = '请描述图片里与本次检查有关的信息';
+      input.maxLength = 4000;
+      input.rows = 2;
+      input.value = attachment.notes;
+      input.oninput = () => { attachment.notes = input.value; };
+      content.append(label, input);
+    }
+    card.append(content);
+    list.append(card);
+  }
+}
+
+async function addAttachments(files) {
   const reading = ++attachmentVersion;
-  notice('composeError', '');
   el('analyze').disabled = true;
-  try {
-    let next;
-    if (/\.(?:png|jpe?g|webp)$/i.test(file.name)) {
-      if (file.size > 5 * 1024 * 1024) throw new Error('图片请控制在 5 MB 以内。');
-      next = {name: file.name, url: URL.createObjectURL(file)};
+  notice('composeError', '');
+  const results = await Promise.allSettled(files.map(readAttachment));
+  const errors = [];
+  for (const [index, result] of results.entries()) {
+    if (result.status === 'fulfilled') {
+      if (reading === attachmentVersion) attachments.push(result.value);
+      else if (result.value.url) URL.revokeObjectURL(result.value.url);
     } else {
-      if (file.size > 64 * 1024) throw new Error('参考文件请控制在 64 KB 以内。');
-      const text = await file.text();
-      let records;
-      if (/\.ya?ml$/i.test(file.name)) {
-        if (offline) throw new Error('离线预览可读取文本和 JSON。使用本机工作台可以读取 YAML。');
-        records = (await post('/decode-yaml', {text})).fields;
-      } else if (/\.json$/i.test(file.name)) {
-        try { records = PlanIntake.parseObject(JSON.parse(text)); }
-        catch { throw new Error('这个 JSON 文件无法读取，请检查格式。'); }
-      } else if (/\.(?:txt|md)$/i.test(file.name)) records = PlanIntake.parseText(text);
-      else throw new Error('请选择文本、配置文件或图片。');
-      next = {name: file.name, records};
+      errors.push(`${files[index].name}：${result.reason.message}`);
     }
-    if (reading !== attachmentVersion) {
-      if (next.url) URL.revokeObjectURL(next.url);
-      return;
-    }
-    if (attachment?.url) URL.revokeObjectURL(attachment.url);
-    attachment = next;
-    el('attachmentName').textContent = attachment.name;
-    el('imageNotes').value = '';
-    if (next.url) el('imagePreview').src = next.url;
-    else el('imagePreview').removeAttribute('src');
-    show('imagePreview', Boolean(next.url));
-    show('transcription', Boolean(next.url));
-    show('attachmentCard', true);
-  } catch (error) {
-    if (reading === attachmentVersion) notice('composeError', error.message);
-  } finally {
-    if (reading === attachmentVersion) {
-      el('analyze').disabled = false;
-      el('attachmentFile').value = '';
-    }
+  }
+  if (reading === attachmentVersion) {
+    renderAttachments();
+    notice('composeError', errors.join('；'));
+    el('analyze').disabled = false;
+    el('attachmentFile').value = '';
   }
 }
 
 function analyzeIntake(fields = answers) {
-  const fileData = attachment?.url ? PlanIntake.parseText(el('imageNotes').value) : attachment?.records || [];
-  return PlanIntake.inspect(el('description').value, fileData, attachment?.name, fields);
+  const sources = attachments.map(item => ({name: item.name, records: item.records || PlanIntake.parseText(item.notes)}));
+  return PlanIntake.inspectSources(el('description').value, sources, fields);
 }
 
 function openReview() {
   notice('composeError', '');
-  if (!el('description').value.trim() && !attachment) {
+  if (!el('description').value.trim() && !attachments.length) {
     notice('composeError', '先描述一下需求，或者加一份参考资料。');
     el('description').focus();
     return;
   }
-  if (attachment?.url && !el('imageNotes').value.trim()) {
+  const missingDescription = attachments.findIndex(item => item.url && !item.notes.trim());
+  if (missingDescription !== -1) {
     notice('composeError', '请添加一句和本次检查有关的图片说明。');
-    el('imageNotes').focus();
+    el(`imageNotes-${missingDescription}`).focus();
     return;
   }
   answers = {};
@@ -157,6 +228,15 @@ function summaryItem(field) {
 
 function renderReview() {
   el('summary').replaceChildren(...Object.keys(display).map(summaryItem));
+  const {values: limits, conflicts} = preferences();
+  const parts = [
+    limits.target_type && el('targetType').selectedOptions[0].textContent,
+    limits.risk_topics?.join('、'), limits.max_turns && `每条最多 ${limits.max_turns} 轮`,
+    limits.request_budget && `最多 ${limits.request_budget} 次请求`,
+    limits.priority && `优先级 ${el('priority').selectedOptions[0].textContent}`,
+    conflicts.length && `${conflicts.join('、')}有冲突，可以返回指定`,
+  ].filter(Boolean);
+  el('reviewPreferences').textContent = parts.length ? parts.join(' · ') : '确认后可凭需求编号查询结果。';
   currentQuestion = forcedQuestion || analysis.pending[0];
   el('reviewHint').textContent = currentQuestion ? '一次补一项，已经识别的内容会留在这里。' : '请确认下面的信息与你想做的检查一致。';
   show('questionForm', Boolean(currentQuestion));
@@ -200,15 +280,14 @@ function answerQuestion(value) {
 
 async function confirm() {
   const data = PlanIntake.handoff(analysis);
+  const {values: limits} = preferences();
+  if (Object.keys(limits).length) data.preferences = limits;
   const buttons = [...el('review').querySelectorAll('button')];
   buttons.forEach(button => { button.disabled = true; });
   notice('reviewError', '');
   try {
-    record = offline ? {
-      schema_version: 1, ...data, request_id: `intake_offline_${Date.now()}`, confirmed_at: new Date().toISOString(),
-    } : await post('/handoff', data);
-    el('doneHint').textContent = offline ? '交接单已生成，可下载后交给项目组。' : '交接单已保存。你也可以下载一份交给项目组。';
-    el('handoff').textContent = JSON.stringify(record, null, 2);
+    record = offline ? null : await post('/handoff', data);
+    el('doneHint').textContent = offline ? '已在预览中确认。你可以继续查看一份样例报告。' : `需求已登记，可凭编号查询 ${record.request_id}`;
     switchStage('done');
     el('doneTitle').focus();
   } catch (error) {
@@ -218,28 +297,134 @@ async function confirm() {
   }
 }
 
-function download() {
-  if (!record) return;
+function appendFacts(list, facts) {
+  list.replaceChildren();
+  for (const [name, content] of facts) {
+    const row = document.createElement('div');
+    const label = document.createElement('dt');
+    const value = document.createElement('dd');
+    label.textContent = name;
+    value.textContent = content ?? '待回传';
+    row.append(label, value);
+    list.append(row);
+  }
+}
+
+function renderReport(report, demo = false) {
+  currentReport = {report, demo};
+  notice('reportError', '');
+  show('reportView', true);
+  el('reportSummary').textContent = report.summary;
+  const runs = el('reportRun');
+  runs.replaceChildren(new Option('请选择一次运行', ''));
+  for (const item of report.runs) runs.append(new Option(`${item.run_id}${item.mode === 'sample' ? '（样例）' : ''}`, item.run_id));
+  runs.value = report.run_id || '';
+  show('runSelection', !demo && report.runs.length > 1);
+  const complete = report.execution;
+  const facts = [['检查对象', report.scope.target.name], ['使用场景', report.scope.scenario],
+    ['确认版本', report.scope.target.version], ['检查目的', report.scope.objective]];
+  if (complete) facts.push(['执行状态', runLabels[complete.status]], ['已结束用例', `${complete.finished_cases} / ${complete.planned_cases}`]);
+  if (complete?.verified_target_version) facts.push(['执行核实版本', complete.verified_target_version]);
+  if (complete?.actual_requests != null) facts.push(['实际请求数', String(complete.actual_requests)]);
+  appendFacts(el('reportFacts'), facts);
+  const findings = el('findingsList');
+  findings.replaceChildren();
+  for (const item of report.findings || []) {
+    const row = document.createElement('li');
+    const title = document.createElement('strong');
+    const reasons = document.createElement('p');
+    title.textContent = `${item.case_id} · ${item.label}`;
+    reasons.textContent = [item.review_note, item.evidence_refs.join('、')].filter(Boolean).join(' · ') || '暂无可关联证据';
+    row.append(title, reasons);
+    findings.append(row);
+  }
+  show('reportFindings', findings.childElementCount > 0);
+  const notes = el('notesList');
+  notes.replaceChildren();
+  for (const item of report.notes || []) {
+    const line = document.createElement('li');
+    line.textContent = item;
+    notes.append(line);
+  }
+  show('reportNotes', notes.childElementCount > 0);
+  show('downloadReport', Boolean(report.run_id));
+}
+
+function openResults() {
+  if (stage !== 'results') stageBeforeResults = stage;
+  switchStage('results');
+  el('resultsTitle').focus();
+}
+
+async function lookup(runId) {
+  const attempt = ++reportAttempt;
+  currentReport = null;
+  show('reportView', false);
+  if (offline) {
+    notice('reportError', '离线预览可查看样例报告。查询本地需求请使用本机服务。');
+    return;
+  }
+  notice('reportError', '');
+  const query = new URLSearchParams({request_id: el('reportId').value.trim()});
+  if (runId) query.set('run_id', runId);
+  try {
+    const response = await fetch(`/user-report?${query}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || '暂时无法查询。');
+    if (attempt === reportAttempt) renderReport(data);
+  } catch (error) {
+    if (attempt === reportAttempt) notice('reportError', error.message);
+  }
+}
+
+async function downloadReport() {
+  if (!currentReport) return;
+  const {report, demo} = currentReport;
+  let body;
+  try {
+    if (demo) body = sample.markdown;
+    else {
+      const query = new URLSearchParams({request_id: report.request_id, run_id: report.run_id, format: 'markdown'});
+      const response = await fetch(`/user-report?${query}`);
+      if (!response.ok) throw new Error('暂时无法下载报告，请稍后再试。');
+      body = await response.text();
+    }
+  } catch (error) {
+    notice('reportError', error.message);
+    return;
+  }
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], {type: 'application/json'}));
-  link.download = `${record.request_id}.json`;
+  link.href = URL.createObjectURL(new Blob([body], {type: 'text/markdown;charset=utf-8'}));
+  link.download = '安全测试综合报告.md';
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
 el('attachmentFile').addEventListener('change', event => {
-  const selected = event.target.files[0];
-  if (selected) addAttachment(selected);
+  const selected = [...event.target.files];
+  if (selected.length) addAttachments(selected);
 });
-el('removeAttachment').onclick = () => { cleanAttachment(); el('analyze').disabled = false; notice('composeError', ''); };
 el('requirementForm').onsubmit = event => { event.preventDefault(); openReview(); };
 el('questionForm').onsubmit = event => { event.preventDefault(); answerQuestion(el('answer').value); };
 el('edit').onclick = () => { switchStage('compose'); el('description').focus(); };
 el('confirm').onclick = confirm;
-el('download').onclick = download;
+el('findReport').onclick = openResults;
+el('returnToRequest').onclick = () => switchStage(stageBeforeResults);
+el('lookUpCurrent').onclick = () => {
+  openResults();
+  if (record) {
+    el('reportId').value = record.request_id;
+    lookup();
+  } else if (sample) renderReport(sample.report, true);
+};
+el('reportLookup').onsubmit = event => { event.preventDefault(); lookup(); };
+el('reportRun').onchange = () => lookup(el('reportRun').value);
+el('downloadReport').onclick = downloadReport;
+show('showExample', Boolean(sample));
+el('showExample').onclick = () => { reportAttempt += 1; renderReport(sample.report, true); };
 el('startOver').onclick = () => {
-  el('description').value = '';
-  cleanAttachment();
+  el('requirementForm').reset();
+  cleanAttachments();
   record = null;
   switchStage('compose');
   el('description').focus();

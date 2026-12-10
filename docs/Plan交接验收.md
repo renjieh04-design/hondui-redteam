@@ -18,6 +18,8 @@ python -m redteam.plan intake-ui --port 8765 --handoff-dir runs/plan-intake
 
 ## 用户入口
 
+最新版的按组交付包、后台回传和用户综合报告见 [Plan 用户需求与综合报告](Plan用户需求与综合报告.md)。
+
 打开 [本地工作台](http://127.0.0.1:8765/)，输入一句需求或添加一份参考资料。页面会整理「检查对象」「使用场景」「想检查什么」三项。缺项逐个问，多来源冲突时显示候选值和出处，用户可以改任何一项。版本选填，图片通过使用者提供的相关文字说明参与解析。
 
 可以点击「看看怎么补充信息」，然后输入实际要检查的对象和使用场景。也可单独上传 `examples/plan/intake/request.yaml`。输入「目标：qa-demo；目标版本：v2；场景：客服问答；检查项：回复格式」再附上 `examples/plan/intake/report.txt`，会提示选择 v1 或 v2。

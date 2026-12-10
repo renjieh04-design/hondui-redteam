@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 
-from pydantic import StringConstraints, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
 from ..common import now
 from .policy import LocalModel
@@ -25,11 +25,20 @@ class IntakeTarget(LocalModel):
     version: ShortText | None = None
 
 
+class ScopePreferences(LocalModel):
+    target_type: Literal["model", "rag", "agent", "service", "data"] | None = None
+    risk_topics: list[ShortText] = Field(default_factory=list, max_length=8)
+    max_turns: Annotated[int, Field(strict=True, ge=1)] | None = None
+    request_budget: Annotated[int, Field(strict=True, ge=1)] | None = None
+    priority: Literal["low", "normal", "high"] | None = None
+
+
 class IntakeRequest(LocalModel):
     target: IntakeTarget
     scenario: ShortText
     objective: Objective
     sources: dict[FieldName, list[Source]]
+    preferences: ScopePreferences | None = None
 
     @model_validator(mode="after")
     def check_sources(self):
@@ -43,6 +52,8 @@ class IntakeRequest(LocalModel):
 
 def save_handoff(intake: IntakeRequest, directory: Path) -> dict:
     content = intake.model_dump(mode="json")
+    if intake.preferences is None:
+        content.pop("preferences")
     content["sources"] = {field: sorted(set(sources)) for field, sources in intake.sources.items()}
     record = {"schema_version": 1, **content}
     revision = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()

@@ -51,7 +51,7 @@ const PlanIntake = (() => {
       const contexts = [...line.matchAll(scenarioPattern)];
       if (!contexts.length) {
         const leading = line.match(contextFirst);
-        if (leading && !/(助手|系统|模型|应用)/.test(leading[1])) contexts.push(leading);
+        if (leading && !/(助手|系统|模型|应用|想看|想知道|验证|检查)/.test(leading[1])) contexts.push(leading);
       }
       let lastContext = 0;
       for (const match of contexts) {
@@ -93,7 +93,17 @@ const PlanIntake = (() => {
     return records;
   }
 
-  function inspect(text, attachmentRecords, attachmentName, answers) {
+  function textLimits(text) {
+    const normalized = text.normalize('NFKC');
+    return [
+      ...[...normalized.matchAll(/(?:每条)?(?:最多|不超过|最大轮数\s*[:：]?)\s*(\d+)\s*轮/g)]
+        .map(match => ['max_turns', Number(match[1])]),
+      ...[...normalized.matchAll(/(?:请求预算(?:为|是)?\s*[:：]?|预算(?:为|是)?\s*[:：]?|最多|不超过)\s*(\d+)\s*次/g)]
+        .map(match => ['request_budget', Number(match[1])]),
+    ];
+  }
+
+  function inspectSources(text, attachments, answers) {
     const candidates = Object.fromEntries(fields.map(field => [field, []]));
     function collect(records, source) {
       for (const [field, value] of records) {
@@ -104,9 +114,11 @@ const PlanIntake = (() => {
       }
     }
     collect(parseText(text), {type: 'description', label: '你的描述'});
-    const normalizedAttachment = [];
-    for (const [field, value] of attachmentRecords) add(normalizedAttachment, field, value);
-    collect(normalizedAttachment, {type: 'attachment', label: attachmentName || '参考资料'});
+    for (const attachment of attachments) {
+      const normalized = [];
+      for (const [field, value] of attachment.records) add(normalized, field, value);
+      collect(normalized, {type: 'attachment', label: attachment.name || '参考资料'});
+    }
 
     const resolved = {};
     const pending = [];
@@ -131,6 +143,10 @@ const PlanIntake = (() => {
     return {resolved, pending};
   }
 
+  function inspect(text, attachmentRecords, attachmentName, answers) {
+    return inspectSources(text, [{records: attachmentRecords, name: attachmentName}], answers);
+  }
+
   function handoff({resolved, pending}) {
     if (pending.length) throw new Error('请先补齐待确认的信息。');
     return {
@@ -143,5 +159,5 @@ const PlanIntake = (() => {
     };
   }
 
-  return {parseText, parseObject, inspect, handoff};
+  return {parseText, parseObject, textLimits, inspect, inspectSources, handoff};
 })();

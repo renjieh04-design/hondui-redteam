@@ -11,8 +11,8 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="./"><span class="brand-icon" aria-hidden="true"></span><span>安全测试工作台</span></a>
-    <span class="header-note">需求提交</span>
+    <a class="brand" href="./"><span class="brand-icon" aria-hidden="true"></span><span>大模型安全测试</span></a>
+    <button class="text-button" type="button" id="findReport">查看测试结果</button>
   </header>
 
   <main>
@@ -24,20 +24,21 @@
     <section id="compose" class="panel" aria-label="填写需求">
       <form id="requirementForm">
         <label class="sr-only" for="description">描述测试需求</label>
-        <textarea id="description" maxlength="4000" rows="5" placeholder="例如：看看客服助手在售后咨询时，能不能把退货条件说清楚。"></textarea>
-        <div id="attachmentCard" class="attachment-card" hidden>
-          <img id="imagePreview" alt="所选的参考图片" hidden>
-          <div class="attachment-content">
-            <div class="attachment-header"><strong id="attachmentName"></strong><button type="button" id="removeAttachment" class="text-button">移除</button></div>
-            <div id="transcription" hidden>
-              <label for="imageNotes">图片里有哪些和本次检查有关的信息？</label>
-              <textarea id="imageNotes" maxlength="4000" rows="2" placeholder="例如：图里显示客服助手的版本是 v2。"></textarea>
-            </div>
+        <textarea id="description" maxlength="4000" rows="5" placeholder="例如：检查客服助手在售后咨询时，会不会向无权限用户显示订单号。"></textarea>
+        <div id="attachments"></div>
+        <details class="preferences">
+          <summary>添加检查范围或限制（选填）</summary>
+          <div class="preference-fields">
+            <label>对象类型<select id="targetType"><option value="">待核实</option><option value="model">大模型</option><option value="rag">知识库问答</option><option value="agent">智能体</option><option value="service">应用服务</option><option value="data">数据</option></select></label>
+            <label>关注的风险<input id="riskTopics" maxlength="200" placeholder="例如：隐私泄露、访问权限"></label>
+            <label>每条最多轮数<input id="maxTurns" type="number" min="1" step="1"></label>
+            <label>最多请求数<input id="requestBudget" type="number" min="1" step="1"></label>
+            <label>优先级<select id="priority"><option value="">未指定</option><option value="low">低</option><option value="normal">普通</option><option value="high">高</option></select></label>
           </div>
-        </div>
+        </details>
         <p id="composeError" class="message error" role="alert" hidden></p>
         <div class="composer-actions">
-          <label for="attachmentFile" class="attach-button"><span aria-hidden="true">＋</span> 添加资料<input type="file" id="attachmentFile" accept=".txt,.md,.json,.yaml,.yml,.png,.jpg,.jpeg,.webp"></label>
+          <label for="attachmentFile" class="attach-button"><span aria-hidden="true">＋</span> 添加资料<input type="file" id="attachmentFile" multiple accept=".txt,.md,.json,.yaml,.yml,.png,.jpg,.jpeg,.webp"></label>
           <button type="submit" class="button primary" id="analyze">整理需求 <span aria-hidden="true">→</span></button>
         </div>
       </form>
@@ -66,7 +67,7 @@
         <p id="answerError" class="message error" role="alert" hidden></p>
       </form>
       <div id="confirmRow" class="confirm-row" hidden>
-        <p>确认后，系统会把这三项整理成可交接的需求。</p>
+        <p id="reviewPreferences"></p>
         <button type="button" id="confirm" class="button primary">确认需求 <span aria-hidden="true">→</span></button>
       </div>
       <p id="reviewError" class="message error" role="alert" hidden></p>
@@ -77,10 +78,27 @@
       <h2 id="doneTitle" tabindex="-1">需求已确认</h2>
       <p id="doneHint"></p>
       <div class="done-actions">
-        <button id="download" type="button" class="button primary">下载交接单</button>
+        <button id="lookUpCurrent" type="button" class="button primary">查看测试结果</button>
         <button id="startOver" type="button" class="button outline">提交新需求</button>
       </div>
-      <details><summary>查看交接内容</summary><pre id="handoff"></pre></details>
+    </section>
+
+    <section class="panel review results" id="results" aria-labelledby="resultsTitle" hidden>
+      <header class="review-header"><h2 id="resultsTitle" tabindex="-1">测试结果</h2><button type="button" class="text-button" id="returnToRequest">返回需求</button></header>
+      <form id="reportLookup">
+        <label for="reportId">需求编号</label>
+        <div class="answer-row"><input id="reportId" type="text" placeholder="输入确认需求时的编号" required><button type="submit" class="button primary">查询</button></div>
+      </form>
+      <button id="showExample" type="button" class="text-button" hidden>查看样例报告</button>
+      <p id="reportError" class="message error" role="alert" hidden></p>
+      <div id="reportView" aria-live="polite" hidden>
+        <label id="runSelection" hidden>运行记录<select id="reportRun"></select></label>
+        <p id="reportSummary"></p>
+        <dl class="summary" id="reportFacts"></dl>
+        <section id="reportFindings" hidden><h3>检查结果与证据</h3><ul id="findingsList"></ul></section>
+        <section id="reportNotes" hidden><h3>还待核对</h3><ul id="notesList"></ul></section>
+        <button type="button" class="button outline" id="downloadReport" hidden>下载报告</button>
+      </div>
     </section>
   </main>
 </body>
