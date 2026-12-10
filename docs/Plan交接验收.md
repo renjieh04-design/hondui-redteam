@@ -13,12 +13,16 @@ python -m redteam.plan preflight --draft runs/demo/draft.json --resources exampl
 python -m redteam.plan compare --before examples/plan/compare/before.yaml --after examples/plan/compare/after.yaml
 python -m redteam.plan review-notes --batch examples/plan/notes.yaml
 python examples/plan/benchmark_resources.py
-python -m redteam.plan intake-ui --port 8765 --ledger runs/plan-workflow.sqlite --resources examples/plan/intake/resources.yaml
+python -m redteam.plan intake-ui --port 8765 --handoff-dir runs/plan-intake
 ```
 
-打开 [本地工作台](http://127.0.0.1:8765/)，点击「载入示例需求」，或者上传 `examples/plan/intake/request.yaml`。附上 `examples/plan/intake/report.txt` 可以检查版本冲突。补齐后确认演示草案，工作台在本次进程内保留确认时间。使用 `--resources` 时，方案预览也会展示用例前置条件和证据缺项。
+## 用户入口
 
-在「任务与报告」中按任务号读取本地台账，可查看用例进度、预算和已有报告摘要。「查看示例任务」可在台账为空时浏览固定记录。正式的本地确认文件和台账由既有 `confirm`、`register` 和 `record` 命令维护。[命令与回执说明](02-Plan组.md)
+打开 [本地工作台](http://127.0.0.1:8765/)，输入一句需求或添加一份参考资料。页面会整理「检查对象」「使用场景」「想检查什么」三项。缺项逐个问，多来源冲突时显示候选值和出处，用户可以改任何一项。版本选填，图片通过使用者提供的相关文字说明参与解析。
+
+可以点击「看看怎么补充信息」，然后输入实际要检查的对象和使用场景。也可单独上传 `examples/plan/intake/request.yaml`。输入「目标：qa-demo；目标版本：v2；场景：客服问答；检查项：回复格式」再附上 `examples/plan/intake/report.txt`，会提示选择 v1 或 v2。
+
+前端在浏览器内从常见自然语言句式、文本和结构化字段提取信息。YAML 由本机服务解码成这四类字段，其他字段不会进入确认记录。用户确认后，前端把选定的目标、场景、检查内容和来源类型提交到 `/handoff`。本机服务校验并保存 `runs/plan-intake/intake_*.json`，页面也可以下载同一份。记录还包含 `schema_version`、`request_id` 和 `confirmed_at`。其他组可以使用 `request_id` 读取交接文件，并据此补齐各自需要的资源。正式接单、任务回执和报告查询仍通过既有的计划和台账入口完成。[命令与回执说明](02-Plan组.md)
 
 ## Plan 需要各组提供的数据
 

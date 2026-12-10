@@ -9,7 +9,8 @@ from wsgiref.simple_server import make_server
 
 from ..common import now
 from ..models import RunReport
-from .intake import prepare_draft
+from .intake import _yaml_fields, prepare_draft
+from .intake_handoff import IntakeRequest, save_handoff
 from .ledger import PlanLedger
 from .resources import Resources, review_resources
 from .review import ReviewError
@@ -19,6 +20,7 @@ ASSETS = {
     "/": ("index.html", "text/html"),
     "/styles.css": ("styles.css", "text/css"),
     "/app.js": ("app.js", "text/javascript"),
+    "/intake.js": ("intake.js", "text/javascript"),
 }
 TASK_FIELDS = (
     "task_id", "plan_name", "scenario", "revision", "status", "run_id", "report",
@@ -48,8 +50,11 @@ def _draft(payload: dict, resources: Resources | None, environment: str) -> dict
     return result
 
 
-def application(ledger_path: Path, resources: Resources | None = None, environment: str = "local"):
+def application(ledger_path: Path, resources: Resources | None = None, environment: str = "local",
+                *, handoff_dir: Path | None = None):
     confirmed_at = {}
+    if handoff_dir is None:
+        handoff_dir = ledger_path.parent / "plan-intake"
 
     def app(environ, start_response):
         def reply(code, value, content_type="application/json"):
@@ -83,13 +88,24 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
                     return reply("200 OK", {"run_id": report.run_id, "status": report.status,
                                             "summary": report.summary})
                 return reply("200 OK", {key: state.get(key) for key in TASK_FIELDS})
-            if route in {("POST", "/draft"), ("POST", "/confirm")}:
+            if route[0] == "POST" and route[1] in {"/draft", "/confirm", "/decode-yaml", "/handoff"}:
                 length = int(environ.get("CONTENT_LENGTH") or 0)
                 if environ.get("CONTENT_TYPE") != "application/json" or not 0 < length <= 262144:
                     raise ReviewError("请检查输入格式和长度。")
                 data = json.loads(environ["wsgi.input"].read(length))
                 if not isinstance(data, dict):
                     raise ReviewError("请检查输入格式。")
+                if route[1] == "/decode-yaml":
+                    yaml_text = data.get("text")
+                    if not isinstance(yaml_text, str):
+                        raise ReviewError("请选择有效的 YAML 文件。")
+                    names = {"target": "target", "target_version": "version",
+                             "scenario": "scenario", "objective": "objective"}
+                    return reply("200 OK", {"fields": [[names[field], value]
+                                                       for field, value in _yaml_fields(yaml_text)
+                                                       if field in names and isinstance(value, str)]})
+                if route[1] == "/handoff":
+                    return reply("200 OK", save_handoff(IntakeRequest.model_validate(data), handoff_dir))
                 result = _draft(data, resources, environment)
                 if route[1] == "/confirm":
                     if data.get("revision") != result["revision"] or result["status"] != "pending_confirmation":
@@ -109,7 +125,8 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
     return app
 
 
-def serve(port: int, ledger_path: Path, resources: Resources | None = None, environment: str = "local") -> None:
-    with make_server("127.0.0.1", port, application(ledger_path, resources, environment)) as server:
+def serve(port: int, ledger_path: Path, resources: Resources | None = None, environment: str = "local",
+          *, handoff_dir: Path | None = None) -> None:
+    with make_server("127.0.0.1", port, application(ledger_path, resources, environment, handoff_dir=handoff_dir)) as server:
         print(f"Plan 工作台 http://127.0.0.1:{server.server_port}/", flush=True)
         server.serve_forever()

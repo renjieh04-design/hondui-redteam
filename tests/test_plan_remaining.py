@@ -107,6 +107,28 @@ class PlanResourceTests(unittest.TestCase):
 
 
 class PlanHandoffTests(unittest.TestCase):
+    def test_user_intake_accepts_only_reviewed_fields_and_publishes_once(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            inbox = directory / "intake"
+            app = application(directory / "ledger.sqlite", handoff_dir=inbox)
+            config = (EXAMPLES / "intake/request.yaml").read_text(encoding="utf-8")
+            status, decoded = request(app, "/decode-yaml", {"text": config})
+            self.assertEqual(status, 200)
+            self.assertIn(["target", "qa-demo"], decoded["fields"])
+            self.assertIn(["scenario", "客服问答"], decoded["fields"])
+            draft = {"target": {"name": "客服助手", "version": None}, "scenario": "售后咨询",
+                     "objective": "回复能不能把退货条件说清楚",
+                     "sources": {name: ["description"] for name in ("target", "scenario", "objective")}}
+            self.assertEqual(request(app, "/handoff", {**draft, "scenario": " "})[0], 400)
+            self.assertEqual(request(app, "/handoff", {**draft, "raw_attachment": "discard"})[0], 400)
+            self.assertFalse(inbox.exists())
+            status, saved = request(app, "/handoff", draft)
+            self.assertEqual(status, 200)
+            self.assertEqual(saved["schema_version"], 1)
+            self.assertEqual(saved, request(app, "/handoff", draft)[1])
+            self.assertEqual(saved, json.loads((inbox / (saved["request_id"] + ".json")).read_text(encoding="utf-8")))
+
     def test_two_case_flow_through_confirmed_revision_and_report(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
