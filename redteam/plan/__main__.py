@@ -88,6 +88,8 @@ def main() -> None:
     ui = commands.add_parser("intake-ui", help="Serve the local Plan review prototype")
     ui.add_argument("--port", type=int, default=8765)
     ui.add_argument("--ledger", type=Path, default=Path("runs/plan-workflow.sqlite"))
+    ui.add_argument("--resources", type=Path)
+    ui.add_argument("--environment", default="local")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", required=True, type=Path)
     common.add_argument("--cases", required=True, type=Path)
@@ -109,7 +111,8 @@ def main() -> None:
 
     if args.command == "intake-ui":
         from .intake_ui import serve
-        serve(args.port, args.ledger)
+        resources = Resources.model_validate(_read(args.resources)) if args.resources else None
+        serve(args.port, args.ledger, resources, args.environment)
         return
 
     try:

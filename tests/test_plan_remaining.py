@@ -151,19 +151,24 @@ class PlanHandoffTests(unittest.TestCase):
             self.assertEqual(final["revision"], revision)
 
             app = application(ledger.path)
-            self.assertEqual(request(app, "/task?task_id=" + task_id)[1]["report"]["status"], "ready")
+            task_view = request(app, "/task?task_id=" + task_id)[1]
+            self.assertEqual(task_view["task_id"], task_id)
+            self.assertEqual(task_view["report"]["status"], "ready")
+            self.assertEqual((task_view["finished_cases"], task_view["budget_remaining"]), (2, 1))
             self.assertEqual(request(app, "/report?task_id=" + task_id)[1]["run_id"], "format-run")
             write_report("other-run")
             self.assertEqual(request(app, "/report?task_id=" + task_id)[0], 400)
 
     def test_web_entry_points_handle_yaml_questions_and_reconfirmation(self):
-        app = application(Path("unused.sqlite"))
+        app = application(Path("unused.sqlite"), Resources.model_validate(read("intake/resources.yaml")))
         self.assertIn("Plan 工作台", request(app, "/")[1].decode())
         partial = request(app, "/draft", {"text": "检查回复格式"})[1]
         self.assertEqual(partial["status"], "needs_clarification")
         payload = {"yaml": (EXAMPLES / "intake/request.yaml").read_text(encoding="utf-8")}
         draft = request(app, "/draft", payload)[1]
         self.assertEqual(draft["status"], "pending_confirmation")
+        self.assertEqual([check["status"] for check in draft["preflight"]["cases"]],
+                         ["conditions_met", "conditions_met"])
         confirm_data = {**payload, "revision": draft["revision"]}
         status, confirmation = request(app, "/confirm", confirm_data)
         self.assertEqual(status, 200)

@@ -13,10 +13,12 @@ python -m redteam.plan preflight --draft runs/demo/draft.json --resources exampl
 python -m redteam.plan compare --before examples/plan/compare/before.yaml --after examples/plan/compare/after.yaml
 python -m redteam.plan review-notes --batch examples/plan/notes.yaml
 python examples/plan/benchmark_resources.py
-python -m redteam.plan intake-ui --port 8765 --ledger runs/plan-workflow.sqlite
+python -m redteam.plan intake-ui --port 8765 --ledger runs/plan-workflow.sqlite --resources examples/plan/intake/resources.yaml
 ```
 
-打开本地工作台，上传 `examples/plan/intake/request.yaml` 或输入同等自然语言需求。也可附上 `examples/plan/intake/report.txt` 检查版本冲突。补齐后确认演示草案，工作台在本次进程内保留确认时间。任务查询读取指定台账，按任务号可以查看已有报告摘要。正式的本地确认文件和台账仍由既有 `confirm`、`register` 和 `record` 命令维护。[命令与回执说明](02-Plan组.md)
+打开 [本地工作台](http://127.0.0.1:8765/)，点击「载入示例需求」，或者上传 `examples/plan/intake/request.yaml`。附上 `examples/plan/intake/report.txt` 可以检查版本冲突。补齐后确认演示草案，工作台在本次进程内保留确认时间。使用 `--resources` 时，方案预览也会展示用例前置条件和证据缺项。
+
+在「任务与报告」中按任务号读取本地台账，可查看用例进度、预算和已有报告摘要。「查看示例任务」可在台账为空时浏览固定记录。正式的本地确认文件和台账由既有 `confirm`、`register` 和 `record` 命令维护。[命令与回执说明](02-Plan组.md)
 
 ## Plan 需要各组提供的数据
 

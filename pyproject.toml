@@ -13,3 +13,6 @@ redteam = "redteam.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["redteam*"]
+
+[tool.setuptools.package-data]
+"redteam.plan" = ["workbench/*.html", "workbench/*.css", "workbench/*.js"]

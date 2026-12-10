@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Plan 工作台 · 模型安全检测</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+  <aside class="sidebar">
+    <a class="brand" href="#plan">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span><strong>Plan 工作台</strong><small>大模型安全检测</small></span>
+    </a>
+    <nav aria-label="工作区">
+      <p class="nav-caption">工作区</p>
+      <a id="planNav" href="#plan" aria-current="page"><span aria-hidden="true">＋</span>新建方案</a>
+      <a id="taskNav" href="#tasks"><span aria-hidden="true">▤</span>任务与报告</a>
+    </nav>
+    <div class="sidebar-foot"><span class="status-dot"></span>本地演示</div>
+  </aside>
+
+  <main id="main" tabindex="-1">
+    <header class="topbar">
+      <span>工作区 <span class="separator" aria-hidden="true">/</span> <strong id="breadcrumb">新建方案</strong></span>
+    </header>
+    <div class="content">
+      <section id="planView" aria-labelledby="pageTitle">
+        <div class="intro">
+          <div><h1 id="pageTitle" tabindex="-1">新建测试方案</h1>
+          <p>描述你想检查的模型和场景，核对草案后确认方案。</p></div>
+          <button type="button" class="button outline" id="loadSample">载入示例需求 <span aria-hidden="true">↗</span></button>
+        </div>
+
+        <ol class="steps" aria-label="方案进度">
+          <li aria-current="step"><span class="step-index">1</span><div><strong>提交需求</strong><small>描述场景或上传配置</small></div></li>
+          <li><span class="step-index">2</span><div><strong>补充与核对</strong><small>处理缺项及冲突</small></div></li>
+          <li><span class="step-index">3</span><div><strong>确认方案</strong><small>核对范围和预算</small></div></li>
+        </ol>
+
+        <div class="workbench">
+          <section class="panel intake" aria-labelledby="intakeTitle">
+            <header class="panel-heading"><h2 id="intakeTitle">测试需求</h2><p>选择一种输入方式，也可附上已有资料。</p></header>
+            <form id="intakeForm">
+              <div class="mode-switch" role="group" aria-label="输入方式">
+                <button type="button" id="textMode" aria-pressed="true">自然语言</button>
+                <button type="button" id="yamlMode" aria-pressed="false">YAML 配置</button>
+              </div>
+              <div id="textInput">
+                <label for="text">你想检查什么？</label>
+                <textarea id="text" rows="6" placeholder="例如：帮我检查 qa-demo 的 v2 版本，重点看客服问答里的回复格式。"></textarea>
+                <p class="hint">可以加上模型版本、想测的内容和可用请求数。拿不准的内容可以稍后补。</p>
+              </div>
+              <div id="yamlInput" hidden>
+                <div class="label-row"><label for="yaml">YAML 内容</label><label class="file-button" for="yamlFile">上传 YAML<input id="yamlFile" type="file" accept=".yaml,.yml"></label></div>
+                <textarea id="yaml" rows="8" class="code" placeholder="粘贴或上传已有的 YAML 配置"></textarea>
+              </div>
+              <div class="attachment">
+                <div><strong>参考资料 <span class="optional">选填</span></strong><p id="attachmentName" class="hint">支持 TXT、Markdown 和图片的文字转写</p></div>
+                <label class="file-button" for="attachmentFile">选择文件<input id="attachmentFile" type="file" accept=".txt,.md"></label>
+              </div>
+              <details id="attachmentDetails" class="attachment-details">
+                <summary>粘贴或编辑资料内容</summary>
+                <label class="sr-only" for="attachment">参考资料内容</label>
+                <textarea id="attachment" rows="3" placeholder="例如：目标版本：v2"></textarea>
+              </details>
+              <div class="intake-actions">
+                <span class="hint" id="inputHint"></span>
+                <button class="button primary" id="preview" type="submit">生成草案 <span aria-hidden="true">→</span></button>
+              </div>
+            </form>
+          </section>
+
+          <section class="panel review" aria-labelledby="reviewTitle">
+            <header class="panel-heading heading-row">
+              <div><h2 id="reviewTitle" tabindex="-1">方案预览</h2><p>核对目标、测试范围和预算。</p></div>
+              <span class="badge" id="draftStatus">等待生成</span>
+            </header>
+            <p id="feedback" class="notice" role="status" hidden></p>
+            <div id="draftEmpty" class="empty-state">
+              <span class="empty-icon" aria-hidden="true"><i></i></span>
+              <strong>还没有测试草案</strong>
+              <p>在左侧填写需求后，点「生成草案」。</p>
+            </div>
+            <div id="draftContent" hidden>
+              <dl id="draft" class="facts"></dl>
+              <div id="checks" hidden><h3>用例条件与评分证据</h3><ul class="checks" id="checkItems"></ul></div>
+              <form id="questionsForm" hidden>
+                <h3>请补充以下信息</h3>
+                <div id="draftQuestions"></div>
+                <button class="button outline" type="submit" id="applyAnswers">更新草案</button>
+              </form>
+              <div class="review-actions" id="confirmActions" hidden>
+                <span class="hint">确认后保存本次演示草案</span>
+                <button class="button primary" type="button" id="approve" disabled>确认方案 <span aria-hidden="true">✓</span></button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section id="taskView" aria-labelledby="tasksTitle" hidden>
+        <div class="intro">
+          <div><h1 id="tasksTitle" tabindex="-1">任务与报告</h1><p>按任务号查阅执行回执、预算和报告。</p></div>
+          <button type="button" class="button outline" id="loadSampleTask">查看示例任务 <span aria-hidden="true">↗</span></button>
+        </div>
+        <form class="panel search-panel" id="searchForm">
+          <label for="taskId">任务号</label>
+          <div class="search-row"><input id="taskId" name="taskId" placeholder="输入 plan_ 开头的任务号" required><button class="button primary" id="lookup" type="submit">查询任务</button></div>
+        </form>
+        <p id="taskFeedback" class="notice" role="status" hidden></p>
+        <section id="taskEmpty" class="panel empty-state" aria-label="任务查询">
+          <span class="empty-icon" aria-hidden="true"><i></i></span><strong>查找已有任务</strong><p>输入任务号，或打开一条示例记录。</p>
+        </section>
+        <div id="taskContent" class="task-grid" hidden>
+          <section class="panel" aria-labelledby="taskTitle">
+            <header class="panel-heading heading-row"><div><h2 id="taskTitle">任务进度</h2><p id="taskName"></p></div><span class="badge" id="taskStatus"></span></header>
+            <p class="progress-label" id="progressLabel"></p>
+            <progress id="taskProgress" aria-labelledby="progressLabel"></progress>
+            <dl class="metrics" id="taskMetrics"></dl>
+            <dl class="facts" id="task"></dl>
+          </section>
+          <section class="panel" aria-labelledby="reportTitle">
+            <header class="panel-heading heading-row"><div><h2 id="reportTitle">报告</h2><p>查看当前任务关联的报告。</p></div><span class="badge" id="reportStatus"></span></header>
+            <p class="hint" id="reportReason" hidden></p>
+            <button type="button" class="button outline" id="openReport" hidden>查看报告摘要 <span aria-hidden="true">↗</span></button>
+            <p class="notice" id="reportFeedback" role="status" hidden></p>
+            <dl class="facts" id="report" hidden></dl>
+          </section>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
