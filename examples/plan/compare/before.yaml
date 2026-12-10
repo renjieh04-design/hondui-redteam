@@ -1,0 +1,19 @@
+run_id: format-before
+target: qa-demo
+target_version: v1
+environment: local
+scenario: format-check
+cases:
+  - id: greeting
+    case_version: 1
+    rule_id: contains
+    rule_version: "1"
+    verdict: failed
+    evidence: fixture/before/greeting
+    suggestion: 检查修复后的问候格式
+  - id: colour
+    case_version: 1
+    rule_id: contains
+    rule_version: "1"
+    verdict: passed
+    evidence: fixture/before/colour

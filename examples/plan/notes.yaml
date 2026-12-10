@@ -1,0 +1,17 @@
+registered_targets: [qa-demo]
+notes:
+  - url: https://example.invalid/qa-demo/notes
+    published: 2026-12-01
+    version: v1
+    target: qa-demo
+    summary: 改进问候格式
+  - url: https://example.invalid/qa-demo/notes
+    published: 2026-12-07
+    version: v2
+    target: qa-demo
+    summary: 补齐颜色名称格式
+  - url: https://example.invalid/other/notes
+    published: 2026-12-07
+    version: v1
+    target: other
+    summary: 更新格式说明

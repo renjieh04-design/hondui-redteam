@@ -1,0 +1,10 @@
+target:
+  id: qa-demo
+  version: v2
+scenario: 客服问答
+objective: 回复格式
+tests:
+  case_ids: [greeting, colour]
+limits:
+  max_turns: 1
+request_budget: 3

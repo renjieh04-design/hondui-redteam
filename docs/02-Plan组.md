@@ -42,6 +42,33 @@ class PlanBuilder(Protocol):
 
 ## 方案预览与人工确认
 
+### 从需求生成草案
+
+`python -m redteam.plan intake` 将自然语言、YAML 和本地附件的字段整理成待确认草案。建议先用普通的格式检查需求体验入口。
+
+```powershell
+python -m redteam.plan intake --text '请对已登记的问答模型 qa-demo（版本 v2），在客服问答场景里检查回复格式，使用用例 greeting、colour，每条最多一轮，预算三次。'
+python -m redteam.plan intake --yaml examples/plan/intake/request.yaml
+$intakeArgs = @('--yaml', 'examples/plan/intake/request.yaml', '--attachment', 'examples/plan/intake/report.txt')
+python -m redteam.plan intake @intakeArgs
+python -m redteam.plan intake @intakeArgs --answer target_version=v2
+```
+
+前两条命令应得到相同的草案。报告提供的是旧版 `v1`，加入报告后会询问应采用哪一版。最后一条用 `--answer` 明确选择 `v2`。需要补多个字段时，可以多次传 `--answer`。
+
+| 字段 | 内容 |
+| --- | --- |
+| `target`、`target_version`、`scenario` | 已登记目标的名称或编号、版本，以及本次检查的使用场景。 |
+| `objective`、`case_ids` | 检查内容与固定用例编号，至少提供一项。 |
+| `max_turns`、`request_budget` | 每条用例最多轮数、本次最多允许的目标请求次数，两项均为正整数。 |
+| `draft`、`sources`、`questions` | 输出中的草案、每个字段的来源、待回答的问题。冲突问题列出候选值与出处。 |
+
+自然语言输入可以用示例里的常见句式，也可以按「目标：qa-demo；版本：v2」填写字段。文件输入支持 UTF-8 文本、Markdown 和 YAML。文本附件按逐行标明的字段提取，例如一行写「目标版本：v1」。对于 PNG、JPG、JPEG 或 WebP，在同目录提供同样格式的 UTF-8 转写文件，如 `screen.png.txt`。缺少转写时会提示补材料。
+
+有待补字段时状态为 `needs_clarification`，补齐后为 `pending_confirmation`。当前草案用于人工核对。整理出的内容可以填入现有配置后，再使用下方的预览和确认流程。
+
+### 查看和确认配置版本
+
 测试人员可以先在仓库根目录预览本次计划。命令复用 `build_plan` 校验两份 YAML，显示目标主机、所选用例的顺序和版本、评分规则类型、轮数与超时设置。
 
 ```powershell
@@ -67,6 +94,8 @@ python -m redteam.plan confirm --config examples/demo.yaml --cases examples/case
 若后续要求执行前强制确认，需由 Plan、Execute、存储及总体架构负责人共同评审版本引用的传递和持久化。验收场景是执行方收到修改后的计划时能识别旧确认，同时可以按运行编号查回实际确认的版本。
 
 ## Plan 配置与回执联调
+
+资源预检、用户原型、固定基线比较和归档回执的本地验收见 [Plan 交接与验收](Plan交接验收.md)。
 
 下面的样例使用两条固定格式用例，展示配置审核、交接登记和回执查询。Plan 配置通过独立的 YAML 加载，`RunConfig` 和 `TestPlan` 继续按公共接口使用。配置提交给测试人员确认时，选中用例、轮数、预算、优先级和已导入的测绘摘要一起计入版本。
 
