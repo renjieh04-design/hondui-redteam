@@ -50,12 +50,14 @@ class IntakeRequest(LocalModel):
         return self
 
 
-def save_handoff(intake: IntakeRequest, directory: Path) -> dict:
+def save_handoff(intake: IntakeRequest, directory: Path, *, plan: dict | None = None) -> dict:
     content = intake.model_dump(mode="json")
     if intake.preferences is None:
         content.pop("preferences")
     content["sources"] = {field: sorted(set(sources)) for field, sources in intake.sources.items()}
     record = {"schema_version": 1, **content}
+    if plan is not None:
+        record["plan"] = plan
     revision = hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest()
     record["request_id"] = f"intake_{revision}"
     destination = directory / f"{record['request_id']}.json"

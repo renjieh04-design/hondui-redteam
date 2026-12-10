@@ -7,7 +7,7 @@ import re
 import sqlite3
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints, model_validator
+from pydantic import Field, StrictBool, StringConstraints, model_validator
 
 from ..models import Verdict
 from .policy import LocalModel, PositiveCount, Text
@@ -62,11 +62,20 @@ class Finding(Reference):
     rule_version: Text | None = None
     reason: Text | None = None
     evidence_refs: list[Text] = Field(default_factory=list)
+    turn_count: Count | None = None
+    evidence_turn: PositiveCount | None = None
+
+    @model_validator(mode="after")
+    def check_evidence_turn(self):
+        if self.evidence_turn is not None and self.turn_count is not None and self.evidence_turn > self.turn_count:
+            raise ValueError("Evidence must belong to an observed turn.")
+        return self
 
 
 class EvaluationResults(LocalModel):
     group: Literal["evaluate"]
     findings: list[Finding]
+    final: StrictBool = True
 
 
 class Archive(LocalModel):
@@ -85,9 +94,12 @@ class GroupReceipt(LocalModel):
     mode: Mode
     source_ref: Text
     data: Execution | Catalog | EvaluationResults | Archive = Field(discriminator="group")
+    revision: Text | None = None
 
     @model_validator(mode="after")
-    def check_case_ids(self):
+    def check_references(self):
+        if self.revision is not None and self.revision != self.request_id.removeprefix("intake_"):
+            raise ValueError("Receipt revision does not match the confirmed request.")
         if isinstance(self.data, Catalog):
             cases = self.data.cases
         elif isinstance(self.data, EvaluationResults):
@@ -113,17 +125,25 @@ def deliverables(record: dict) -> dict:
                      "target_type": preferences.get("target_type"), "risk_topics": preferences.get("risk_topics", [])},
                     ["case_id", "case_version", "category", "prerequisites", "coverage_gaps"]),
         "evaluate": ({"scenario": record["scenario"], "objective": record["objective"], "target_version": target["version"]},
-                     ["case_id", "case_version", "rule_version", "verdict", "reason", "evidence_refs"]),
+                     ["final", "case_id", "case_version", "rule_version", "verdict", "reason", "evidence_refs",
+                      "turn_count", "evidence_turn"]),
         "storage": ({"target": target, "scenario": record["scenario"]},
                     ["archive_ref", "evidence_refs", "profile_ref", "history_refs"]),
     }
+    group_views = {group: {"schema_version": 1, "request_id": request_id, "revision": revision,
+                           "group": group, "scope": view, "expected_return": returned}
+                   for group, (view, returned) in specs.items()}
+    plan = record.get("plan")
+    if plan:
+        reference = {key: plan[key] for key in ("template_id", "template_version", "title", "draft_revision")}
+        for group, view in group_views.items():
+            view["confirmed_plan"] = reference
+            view["review_requests"] = plan["review_by_group"][group]
     return {"schema_version": 1, "request_id": request_id, "revision": revision,
             "confirmed_at": record["confirmed_at"], "scope": scope, "sources": record["sources"],
             "preferences": preferences,
             "review_stage": "scope_review" if target["version"] else "target_survey_review",
-            "deliverables": {group: {"schema_version": 1, "request_id": request_id, "revision": revision,
-                                     "group": group, "scope": view, "expected_return": returned}
-                             for group, (view, returned) in specs.items()}}
+            **({"confirmed_plan": plan} if plan else {}), "deliverables": group_views}
 
 
 class PlanExchange:
@@ -174,7 +194,8 @@ class PlanExchange:
                 (*group_key, receipt.sequence),
             ).fetchone()
             if existing:
-                if existing[0] != payload:
+                previous = GroupReceipt.model_validate_json(existing[0]).model_dump(mode="json")
+                if previous != data:
                     raise ReviewError("该序号已经有一份内容不同的回传。")
                 return
             latest = connection.execute(

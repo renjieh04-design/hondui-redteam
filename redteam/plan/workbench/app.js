@@ -10,6 +10,7 @@ const runLabels = {running: '执行中', completed: '执行已结束', partial: 
   cancelled: '已取消', budget_exhausted: '预算耗尽'};
 const sample = globalThis.PlanReportExample;
 const replay = offline ? globalThis.PlanIntakeReplay : null;
+const previewExamples = offline ? globalThis.PlanTemplateExamples : null;
 const attachments = [];
 let attachmentVersion = 0;
 let answers = {};
@@ -23,6 +24,8 @@ let reportAttempt = 0;
 let currentReport = null;
 let extraction = new Map();
 let extractionSummary = '';
+let selectedPlan = null;
+let planAttempt = 0;
 const mode = offline ? Promise.resolve(null) : fetch('/intake-mode')
   .then(response => response.ok ? response.json() : null).catch(() => null);
 
@@ -36,6 +39,7 @@ function notice(id, value) {
 }
 
 function switchStage(next) {
+  if (next === 'compose' && stage !== 'compose') planAttempt += 1;
   stage = next;
   for (const panel of ['compose', 'review', 'done', 'results']) show(panel, panel === stage);
   show('examples', stage === 'compose');
@@ -315,9 +319,14 @@ function renderReview() {
   notice('analysisStatus', extractionSummary);
   show('questionForm', Boolean(currentQuestion));
   show('confirmRow', !currentQuestion);
+  show('planReview', !currentQuestion);
   notice('reviewError', '');
   notice('answerError', '');
-  if (!currentQuestion) return;
+  if (!currentQuestion) {
+    loadPlans();
+    return;
+  }
+  planAttempt += 1;
   const {field, prompt, example, options} = currentQuestion;
   el('questionPrompt').textContent = prompt;
   el('answer').value = '';
@@ -349,18 +358,92 @@ function answerQuestion(value) {
   forcedQuestion = null;
   analysis = result;
   renderReview();
-  el(currentQuestion ? 'answer' : 'confirm').focus();
+  el(currentQuestion ? 'answer' : 'planTitle').focus();
 }
 
-async function confirm() {
+function handoffData() {
   const data = PlanIntake.handoff(analysis);
   const {values: limits} = preferences();
   if (Object.keys(limits).length) data.preferences = limits;
+  return data;
+}
+
+function fillList(list, items) {
+  list.replaceChildren(...items.map(value => {
+    const line = document.createElement('li');
+    line.textContent = value;
+    return line;
+  }));
+}
+
+function showPlan(candidate) {
+  selectedPlan = candidate;
+  el('confirm').disabled = !candidate;
+  show('planDetail', Boolean(candidate));
+  if (!candidate) return;
+  fillList(el('planQuestions'), candidate.plan.questions);
+  fillList(el('planEvidence'), candidate.plan.evidence);
+}
+
+function renderPlans(preview) {
+  const options = el('planChoices');
+  options.replaceChildren();
+  const recommended = preview.candidates.find(item => item.plan.template_id === preview.recommended_id);
+  const guidance = {
+    recommended: '已按你要检查的内容推荐一个方案。',
+    choose: '有多个相关方案，请选出最符合本次目的的一项。',
+    manual: '暂未匹配到默认方案。你可以选人工核对，或返回补充检查目的。',
+  };
+  notice('planStatus', offline ? `离线示例 · ${guidance[preview.status]}` : guidance[preview.status]);
+  for (const candidate of preview.candidates) {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    const body = document.createElement('span');
+    const title = document.createElement('strong');
+    const detail = document.createElement('small');
+    input.type = 'radio';
+    input.name = 'review-plan';
+    input.value = candidate.plan.template_id;
+    input.checked = candidate === recommended;
+    input.onchange = () => showPlan(candidate);
+    title.textContent = `${candidate.plan.title} · v${candidate.plan.template_version}`;
+    const terms = candidate.matched_terms || [];
+    detail.textContent = terms.length ? `${candidate.plan.description} 匹配内容：${terms.join('、')}` : candidate.plan.description;
+    body.append(title, detail);
+    label.append(input, body);
+    options.append(label);
+  }
+  showPlan(recommended || null);
+}
+
+async function loadPlans() {
+  const attempt = ++planAttempt;
+  showPlan(null);
+  el('planChoices').replaceChildren();
+  show('retryPlan', false);
+  notice('planStatus', '正在生成可核对的方案…');
+  try {
+    const intake = handoffData();
+    const preview = offline ? previewExamples?.[intake.objective] || previewExamples?.fallback :
+      await post('/plan-preview', intake);
+    if (attempt !== planAttempt) return;
+    if (!preview) throw new Error('请通过本机服务生成方案。');
+    renderPlans(preview);
+  } catch (error) {
+    if (attempt !== planAttempt) return;
+    notice('planStatus', error.message || '暂时无法生成方案。');
+    show('retryPlan', !offline);
+  }
+}
+
+async function confirm() {
+  if (!selectedPlan || currentQuestion || el('confirm').disabled) return;
+  const data = {intake: handoffData(), template_id: selectedPlan.plan.template_id, draft_revision: selectedPlan.draft_revision};
   const buttons = [...el('review').querySelectorAll('button')];
   buttons.forEach(button => { button.disabled = true; });
   notice('reviewError', '');
   try {
-    record = offline ? null : await post('/handoff', data);
+    record = offline ? null : await post('/plan-handoff', data);
     el('doneHint').textContent = offline ? '已在预览中确认。你可以继续查看一份样例报告。' : '需求已登记，后续可凭编号查询测试结果。';
     show('referenceBox', Boolean(record));
     el('requestReference').textContent = record?.request_id || '';
@@ -369,6 +452,7 @@ async function confirm() {
     el('doneTitle').focus();
   } catch (error) {
     notice('reviewError', error.message);
+    show('retryPlan', true);
   } finally {
     buttons.forEach(button => { button.disabled = false; });
   }
@@ -400,6 +484,7 @@ function renderReport(report, demo = false) {
   const complete = report.execution;
   const facts = [['检查对象', report.scope.target.name], ['使用场景', report.scope.scenario],
     ['确认版本', report.scope.target.version], ['检查目的', report.scope.objective]];
+  if (report.confirmed_plan) facts.push(['确认方案', `${report.confirmed_plan.title} · v${report.confirmed_plan.template_version}`]);
   if (complete) facts.push(['执行状态', runLabels[complete.status]], ['已结束用例', `${complete.finished_cases} / ${complete.planned_cases}`]);
   if (complete?.verified_target_version) facts.push(['执行核实版本', complete.verified_target_version]);
   if (complete?.actual_requests != null) facts.push(['实际请求数', String(complete.actual_requests)]);
@@ -411,7 +496,9 @@ function renderReport(report, demo = false) {
     const title = document.createElement('strong');
     const reasons = document.createElement('p');
     title.textContent = `${item.case_id} · ${item.label}`;
-    reasons.textContent = [item.review_note, item.evidence_refs.join('、')].filter(Boolean).join(' · ') || '暂无可关联证据';
+    const coverage = item.turn_count != null ? `共 ${item.turn_count} 轮` : '';
+    const evidence = item.evidence_turn ? `依据第 ${item.evidence_turn} 轮` : '';
+    reasons.textContent = [coverage, evidence, item.review_note, item.evidence_refs.join('、')].filter(Boolean).join(' · ') || '暂无可关联证据';
     row.append(title, reasons);
     findings.append(row);
   }
@@ -425,6 +512,7 @@ function renderReport(report, demo = false) {
   }
   show('reportNotes', notes.childElementCount > 0);
   show('downloadReport', Boolean(report.run_id));
+  el('downloadReport').textContent = report.status === 'report_ready' ? '下载最终报告' : '下载当前汇总';
 }
 
 function openResults() {
@@ -485,6 +573,7 @@ el('requirementForm').onsubmit = event => { event.preventDefault(); openReview()
 el('questionForm').onsubmit = event => { event.preventDefault(); answerQuestion(el('answer').value); };
 el('edit').onclick = () => { switchStage('compose'); el('description').focus(); };
 el('confirm').onclick = confirm;
+el('retryPlan').onclick = loadPlans;
 el('findReport').onclick = openResults;
 el('returnToRequest').onclick = () => switchStage(stageBeforeResults);
 el('lookUpCurrent').onclick = () => {

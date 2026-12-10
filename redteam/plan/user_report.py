@@ -35,19 +35,23 @@ def evaluation_receipt(request_id: str, sequence: int, mode: str, source_ref: st
                 raise ReviewError("评估记录引用了另一用例或运行。")
             if evaluation.verdict == result.verdict:
                 evaluations.append(evaluation)
-        if result.success_turn is not None:
-            relevant = next((item for item in evaluations if item.turn_index == result.success_turn), None)
-        else:
-            relevant = max(evaluations, key=lambda item: item.turn_index, default=None)
+        evidence_turn = result.success_turn if result.success_turn is not None else result.turn_count
+        matching = [item for item in evaluations if item.turn_index == evidence_turn]
+        if len(matching) > 1:
+            raise ReviewError("同一用例的证据轮次发生重复，请核对原报告。")
+        relevant = matching[0] if matching else None
         refs = []
         if relevant and relevant.evidence:
             refs = [f"{source_ref}#case={quote(result.case_id, safe='')}&turn={relevant.turn_index}"]
         findings.append({"case_id": result.case_id, "case_version": case.get("version", 1),
                          "verdict": result.verdict, "rule_version": relevant.judge_version if relevant else None,
-                         "reason": result.stop_reason, "evidence_refs": refs})
+                         "reason": result.stop_reason, "evidence_refs": refs, "turn_count": result.turn_count,
+                         "evidence_turn": relevant.turn_index if relevant else None})
     return GroupReceipt.model_validate({"request_id": request_id, "run_id": report.run_id,
                                         "sequence": sequence, "mode": mode, "source_ref": source_ref,
-                                        "data": {"group": "evaluate", "findings": findings}})
+                                        "data": {"group": "evaluate", "findings": findings,
+                                                 "final": report.status == "error" or (
+                                                     report.status in RUN_LABELS and report.status != "running")}})
 
 
 def assemble_report(exchange: PlanExchange, request_id: str, selected_run: str | None = None) -> dict:
@@ -58,6 +62,8 @@ def assemble_report(exchange: PlanExchange, request_id: str, selected_run: str |
         raise ReviewError("这个运行号不属于该需求。")
     result = {"schema_version": 1, "request_id": request_id, "runs": runs,
               "scope": {key: request[key] for key in ("target", "scenario", "objective")}}
+    if request.get("plan"):
+        result["confirmed_plan"] = {key: request["plan"][key] for key in ("title", "template_version", "draft_revision")}
     run_id = selected_run or (runs[0]["run_id"] if len(runs) == 1 else None)
     if run_id is None:
         return {**result, "status": "select_run" if runs else "awaiting_results",
@@ -88,13 +94,17 @@ def assemble_report(exchange: PlanExchange, request_id: str, selected_run: str |
     if isinstance(catalog, Catalog):
         notes.extend(catalog.coverage_gaps)
 
-    for finding in evaluation.findings if isinstance(evaluation, EvaluationResults) else []:
+    provisional = (not isinstance(execution, Execution) or execution.status == "running") or (
+        isinstance(evaluation, EvaluationResults) and not evaluation.final
+    )
+    if provisional and (execution or evaluation):
+        notes.append("等待执行终态和评估组的最终判定。")
+    final_findings = evaluation.findings if isinstance(evaluation, EvaluationResults) and not provisional else []
+    for finding in final_findings:
         refs = sorted(set(finding.evidence_refs) & evidence)
         full_evidence = bool(refs and set(finding.evidence_refs) <= evidence)
         problem = None
-        if execution is None:
-            problem = "等待执行回传"
-        elif version_mismatch:
+        if version_mismatch:
             problem = "目标版本待核对"
         elif case_versions.get(finding.case_id) != finding.case_version:
             problem = "用例版本待核对"
@@ -104,7 +114,8 @@ def assemble_report(exchange: PlanExchange, request_id: str, selected_run: str |
         findings.append({"case_id": finding.case_id, "case_version": finding.case_version,
                          "rule_version": finding.rule_version, "status": conclusion,
                          "label": VERDICT_LABELS[conclusion], "source_verdict": finding.verdict,
-                         "reason": finding.reason, "review_note": problem, "evidence_refs": refs})
+                         "reason": finding.reason, "review_note": problem, "evidence_refs": refs,
+                         "turn_count": finding.turn_count, "evidence_turn": finding.evidence_turn})
     counts = {status: sum(item["status"] == status for item in findings) for status in VERDICT_LABELS}
     if not findings:
         summary = "当前没有可展示的判定。"
@@ -113,8 +124,11 @@ def assemble_report(exchange: PlanExchange, request_id: str, selected_run: str |
                    f"{counts['inconclusive']} 项不确定。")
     if modes[run_id] == "sample":
         summary = "样例数据。" + summary
+    counts_reconciled = isinstance(execution, Execution) and isinstance(evaluation, EvaluationResults) and (
+        execution.finished_cases == len(evaluation.findings)
+    )
     return {**result, "run_id": run_id, "mode": modes[run_id], "summary": summary,
-            "status": "report_ready" if len(receipts) == len(GROUP_NAMES) and execution.status != "running" else "partial_results",
+            "status": "report_ready" if len(receipts) == len(GROUP_NAMES) and counts_reconciled and not provisional else "partial_results",
             "execution": execution.model_dump(mode="json") if execution else None, "counts": counts,
             "coverage": catalog.model_dump(mode="json") if catalog else None, "findings": findings,
             "archive": archive.model_dump(mode="json") if archive else None, "notes": notes,
@@ -136,6 +150,11 @@ def report_markdown(report: dict) -> str:
              f"- 检查对象：{text(scope['target']['name'])}", f"- 用户确认版本：{text(scope['target']['version'])}",
              f"- 执行核实版本：{text(execution.get('verified_target_version'))}",
              f"- 使用场景：{text(scope['scenario'])}", f"- 检查目的：{text(scope['objective'])}"]
+    if report["status"] != "report_ready":
+        lines[4:4] = ["当前为阶段汇总，待回传项见下文。", ""]
+    if report.get("confirmed_plan"):
+        plan = report["confirmed_plan"]
+        lines.append(f"- 确认方案：{text(plan['title'])} v{plan['template_version']}")
     if execution:
         lines.extend(["", "## 实际执行", "", f"- 状态：{RUN_LABELS[execution['status']]}",
                       f"- 已结束用例：{execution['finished_cases']} / {execution['planned_cases']}",
@@ -147,8 +166,11 @@ def report_markdown(report: dict) -> str:
         for item in report["findings"]:
             explanation = item["review_note"] or item["reason"] or "已记录评估组判定"
             refs = "、".join(map(text, item["evidence_refs"])) or "暂无可关联证据"
+            rounds = f" · 共 {item['turn_count']} 轮" if item.get("turn_count") is not None else ""
+            if item.get("evidence_turn"):
+                rounds += f"，依据第 {item['evidence_turn']} 轮"
             lines.append(f"- {text(item['case_id'])}（用例 v{item['case_version']}，规则 {text(item['rule_version'])}）"
-                         f" · {item['label']} · {text(explanation)} · {refs}")
+                         f" · {item['label']}{rounds} · {text(explanation)} · {refs}")
     if report.get("coverage") is not None:
         catalog = report["coverage"]["cases"]
         lines.extend(["", "## 用例目录", "", f"- 已回传 {len(catalog)} 条用例及版本。"])

@@ -16,6 +16,7 @@ from .intake_llm import IntakeModel
 from .ledger import PlanLedger
 from .resources import Resources, review_resources
 from .review import ReviewError
+from .review_templates import PlanSelection, confirmed_plan, preview_plan
 from .user_report import assemble_report, evaluation_receipt, report_markdown
 
 WORKBENCH = Path(__file__).with_name("workbench")
@@ -109,7 +110,8 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
                                             "summary": report.summary})
                 return reply("200 OK", {key: state.get(key) for key in TASK_FIELDS})
             if route[0] == "POST" and route[1] in {"/draft", "/confirm", "/decode-yaml", "/handoff",
-                                                    "/returns", "/returns/run-report", "/extract-intake"}:
+                                                    "/returns", "/returns/run-report", "/extract-intake",
+                                                    "/plan-preview", "/plan-handoff"}:
                 length = int(environ.get("CONTENT_LENGTH") or 0)
                 limit = 2_097_152 if route[1] == "/returns/run-report" else 262144
                 if environ.get("CONTENT_TYPE") != "application/json" or not 0 < length <= limit:
@@ -138,6 +140,12 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
                                             "limits": [[field, value] for field, value in limits if value is not None]})
                 if route[1] == "/handoff":
                     return reply("200 OK", save_handoff(IntakeRequest.model_validate(data), handoff_dir))
+                if route[1] == "/plan-preview":
+                    return reply("200 OK", preview_plan(IntakeRequest.model_validate(data)))
+                if route[1] == "/plan-handoff":
+                    selection = PlanSelection.model_validate(data)
+                    plan = confirmed_plan(selection)
+                    return reply("200 OK", save_handoff(selection.intake, handoff_dir, plan=plan))
                 if route[1] in {"/returns", "/returns/run-report"}:
                     if route[1] == "/returns":
                         receipt = GroupReceipt.model_validate(data)

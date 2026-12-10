@@ -75,9 +75,21 @@
         </div>
         <p id="answerError" class="message error" role="alert" hidden></p>
       </form>
+      <section class="plan-review" id="planReview" aria-labelledby="planTitle" hidden>
+        <h3 id="planTitle" tabindex="-1">选择并核对方案</h3>
+        <p class="message" id="planStatus" role="status" hidden></p>
+        <div class="plan-choices" id="planChoices" role="group" aria-label="可选方案"></div>
+        <div class="plan-detail" id="planDetail" hidden>
+          <strong>检查范围</strong>
+          <ul id="planQuestions"></ul>
+          <strong>需要的资料</strong>
+          <ul id="planEvidence"></ul>
+        </div>
+        <button type="button" class="text-button" id="retryPlan" hidden>重新生成方案</button>
+      </section>
       <div id="confirmRow" class="confirm-row" hidden>
         <p id="reviewPreferences"></p>
-        <button type="button" id="confirm" class="button primary">确认需求 <span aria-hidden="true">→</span></button>
+        <button type="button" id="confirm" class="button primary" disabled>确认方案并提交 <span aria-hidden="true">→</span></button>
       </div>
       <p id="reviewError" class="message error" role="alert" hidden></p>
     </section>
