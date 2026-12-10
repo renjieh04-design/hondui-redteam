@@ -12,6 +12,7 @@ from ..models import RunReport
 from .exchange import GroupReceipt, PlanExchange, deliverables
 from .intake import _normalize, _yaml_fields, prepare_draft
 from .intake_handoff import IntakeRequest, save_handoff
+from .intake_llm import IntakeModel
 from .ledger import PlanLedger
 from .resources import Resources, review_resources
 from .review import ReviewError
@@ -53,7 +54,7 @@ def _draft(payload: dict, resources: Resources | None, environment: str) -> dict
 
 
 def application(ledger_path: Path, resources: Resources | None = None, environment: str = "local",
-                *, handoff_dir: Path | None = None):
+                *, handoff_dir: Path | None = None, intake_model: IntakeModel | None = None):
     confirmed_at = {}
     if handoff_dir is None:
         handoff_dir = ledger_path.parent / "plan-intake"
@@ -72,6 +73,9 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
             if route[0] == "GET" and route[1] in ASSETS:
                 name, content_type = ASSETS[route[1]]
                 return reply("200 OK", (WORKBENCH / name).read_text(encoding="utf-8"), content_type)
+            if route == ("GET", "/intake-mode"):
+                return reply("200 OK", {"model": intake_model.name if intake_model else None,
+                                        "local": intake_model.local if intake_model else None})
             if route in {("GET", "/exchange"), ("GET", "/user-report")}:
                 query = {key: values[0] for key, values in parse_qs(environ.get("QUERY_STRING", "")).items()}
                 request_id = query.get("request_id", "").strip()
@@ -105,7 +109,7 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
                                             "summary": report.summary})
                 return reply("200 OK", {key: state.get(key) for key in TASK_FIELDS})
             if route[0] == "POST" and route[1] in {"/draft", "/confirm", "/decode-yaml", "/handoff",
-                                                    "/returns", "/returns/run-report"}:
+                                                    "/returns", "/returns/run-report", "/extract-intake"}:
                 length = int(environ.get("CONTENT_LENGTH") or 0)
                 limit = 2_097_152 if route[1] == "/returns/run-report" else 262144
                 if environ.get("CONTENT_TYPE") != "application/json" or not 0 < length <= limit:
@@ -113,6 +117,13 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
                 data = json.loads(environ["wsgi.input"].read(length))
                 if not isinstance(data, dict):
                     raise ReviewError("请检查输入格式。")
+                if route[1] == "/extract-intake":
+                    texts = data.get("texts")
+                    if not isinstance(texts, list) or len(texts) > 8 or any(not isinstance(text, str) for text in texts):
+                        raise ReviewError("请检查要解析的资料。")
+                    if intake_model:
+                        return reply("200 OK", intake_model.extract(texts))
+                    return reply("200 OK", {"model": None, "results": [{"status": "disabled", "fields": []} for _ in texts]})
                 if route[1] == "/decode-yaml":
                     yaml_text = data.get("text")
                     if not isinstance(yaml_text, str):
@@ -157,7 +168,8 @@ def application(ledger_path: Path, resources: Resources | None = None, environme
 
 
 def serve(port: int, ledger_path: Path, resources: Resources | None = None, environment: str = "local",
-          *, handoff_dir: Path | None = None) -> None:
-    with make_server("127.0.0.1", port, application(ledger_path, resources, environment, handoff_dir=handoff_dir)) as server:
+          *, handoff_dir: Path | None = None, intake_model: IntakeModel | None = None) -> None:
+    app = application(ledger_path, resources, environment, handoff_dir=handoff_dir, intake_model=intake_model)
+    with make_server("127.0.0.1", port, app) as server:
         print(f"Plan 工作台 http://127.0.0.1:{server.server_port}/", flush=True)
         server.serve_forever()

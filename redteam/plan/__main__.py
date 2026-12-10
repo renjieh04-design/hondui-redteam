@@ -2,8 +2,10 @@
 
 import argparse
 import json
+import os
 import sqlite3
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -91,6 +93,10 @@ def main() -> None:
     ui.add_argument("--resources", type=Path)
     ui.add_argument("--environment", default="local")
     ui.add_argument("--handoff-dir", type=Path)
+    ui.add_argument("--intake-model-url", help="OpenAI-compatible chat completions endpoint")
+    ui.add_argument("--intake-model", help="Model name used for intake field extraction")
+    ui.add_argument("--intake-model-key-env", metavar="ENV_VAR")
+    ui.add_argument("--intake-llama-cpp", action="store_true", help="Enable llama.cpp schema and non-thinking options")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", required=True, type=Path)
     common.add_argument("--cases", required=True, type=Path)
@@ -111,9 +117,23 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "intake-ui":
+        from .intake_llm import IntakeModel
         from .intake_ui import serve
         resources = Resources.model_validate(_read(args.resources)) if args.resources else None
-        serve(args.port, args.ledger, resources, args.environment, handoff_dir=args.handoff_dir)
+        model = None
+        if args.intake_model_url or args.intake_model:
+            if not args.intake_model_url or not args.intake_model:
+                ui.error("--intake-model-url and --intake-model must be set together")
+            endpoint = urlsplit(args.intake_model_url)
+            local = endpoint.hostname in {"127.0.0.1", "localhost", "::1"}
+            if (not endpoint.hostname or endpoint.username or endpoint.password or endpoint.fragment or
+                    endpoint.scheme not in ({"http", "https"} if local else {"https"})):
+                ui.error("use loopback HTTP or an HTTPS model endpoint without credentials in the URL")
+            key = os.getenv(args.intake_model_key_env) if args.intake_model_key_env else None
+            if args.intake_model_key_env and not key:
+                ui.error("the indicated model key environment variable is empty")
+            model = IntakeModel(args.intake_model_url, args.intake_model, key, llama_cpp=args.intake_llama_cpp)
+        serve(args.port, args.ledger, resources, args.environment, handoff_dir=args.handoff_dir, intake_model=model)
         return
 
     try:

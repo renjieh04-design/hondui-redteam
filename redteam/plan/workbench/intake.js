@@ -27,6 +27,7 @@ const PlanIntake = (() => {
     let value = clean(raw);
     if (field === 'target') value = value.replace(/^(?:我们(?:的)?|公司(?:的)?|自家的|自己的|这个|那个)+/, '');
     if (field === 'version') value = value.replace(/^(?:版本\s*(?:为|是)?\s*)/, '');
+    if (field === 'objective') value = value.replace(/^[,，、:：\s]+/, '');
     if (!value || value.length > (field === 'objective' ? 500 : 100) || vague.has(value)) return;
     records.push([field, value]);
   }
@@ -65,11 +66,14 @@ const PlanIntake = (() => {
         add(records, 'target', match[1]);
       }
       for (const match of prefix.matchAll(asciiTarget)) add(records, 'target', match[1]);
+      for (const match of prefix.matchAll(/(?:使用|用|拿|通过|借助|由)\s*[“「"]([^”」"\n]{1,64})[”」"]/g)) add(records, 'target', match[1]);
       const versionedName = prefix.trim().match(/^([A-Za-z][A-Za-z0-9_.-]{1,63})\s+v\d+(?:[._-][A-Za-z0-9]+)*$/i);
       if (versionedName) add(records, 'target', versionedName[1]);
       const contextual = lastContext ? line.slice(lastContext).replace(/^[，,、\s]+/, '').replace(/^的\s*/, '') : '';
       const requested = line.match(questionPattern)?.[1];
-      if (contextual && checkPattern.test(contextual)) goalOptions.push(contextual.replace(questionPattern, '$1'));
+      const conditional = line.match(/(?:如果|若)[^，,]{2,48}[，,].*(?:会不会|是否|能不能|有没有).*/)?.[0];
+      if (conditional) goalOptions.push(conditional);
+      else if (contextual && checkPattern.test(contextual)) goalOptions.push(contextual.replace(questionPattern, '$1'));
       else if (requested && checkPattern.test(requested)) goalOptions.push(requested);
       else if (checkPattern.test(line)) goalOptions.push(line);
       else if (contextual && /(?:测|检查|验证|看看|核对|评估)/.test(targetPortion) &&
@@ -103,20 +107,43 @@ const PlanIntake = (() => {
     ];
   }
 
-  function inspectSources(text, attachments, answers) {
+  function mergeExtraction(text, extracted) {
+    const fromRules = parseText(text);
+    if (!Array.isArray(extracted) || !extracted.length) return fromRules;
+    const fromModel = [];
+    for (const [field, value] of extracted) add(fromModel, field, value);
+    const explicit = new Set(text.normalize('NFKC').split(/[。！？!?；;\n]+/).flatMap(line => {
+      const label = line.replace(/^[*#\-\s]+/, '').match(/^([^:]{1,15})\s*:/)?.[1].trim();
+      return label && Object.hasOwn(labels, label) ? [labels[label]] : [];
+    }));
+    return fields.flatMap(field => {
+      const rules = fromRules.filter(([key]) => key === field);
+      const model = fromModel.filter(([key]) => key === field);
+      if (explicit.has(field) || model.length === 0 || (rules.length > 1 && ['target', 'version'].includes(field))) return rules;
+      // Keep the full question, including conditions and polarity, when it is explicit in the text.
+      if (field === 'objective' && rules.some(([, value]) => checkPattern.test(value))) return rules;
+      // A literal version token is more reliable than a new version inferred from prose.
+      if (field === 'version' && rules.length && !model.some(([, value]) => value.toLowerCase() === rules[0][1].toLowerCase())) return rules;
+      return model.map(([key, value]) => [key, value, 'model']);
+    });
+  }
+
+  function inspectSources(text, attachments, answers, descriptionModel) {
     const candidates = Object.fromEntries(fields.map(field => [field, []]));
     function collect(records, source) {
-      for (const [field, value] of records) {
+      for (const [field, value, method] of records) {
         if (!Object.hasOwn(candidates, field)) continue;
+        const origin = method === 'model' ? {...source, label: `${source.label} · 模型提取`, method} : source;
         const duplicate = candidates[field].find(choice => choice.value.toLowerCase() === value.toLowerCase());
-        if (duplicate) duplicate.sources.push(source);
-        else candidates[field].push({value, sources: [source]});
+        if (duplicate) duplicate.sources.push(origin);
+        else candidates[field].push({value, sources: [origin]});
       }
     }
-    collect(parseText(text), {type: 'description', label: '你的描述'});
+    collect(mergeExtraction(text, descriptionModel), {type: 'description', label: '你的描述'});
     for (const attachment of attachments) {
       const normalized = [];
-      for (const [field, value] of attachment.records) add(normalized, field, value);
+      if (typeof attachment.text === 'string') normalized.push(...mergeExtraction(attachment.text, attachment.model));
+      else for (const [field, value] of attachment.records) add(normalized, field, value);
       collect(normalized, {type: 'attachment', label: attachment.name || '参考资料'});
     }
 
@@ -159,5 +186,5 @@ const PlanIntake = (() => {
     };
   }
 
-  return {parseText, parseObject, textLimits, inspect, inspectSources, handoff};
+  return {parseText, parseObject, textLimits, mergeExtraction, inspect, inspectSources, handoff};
 })();

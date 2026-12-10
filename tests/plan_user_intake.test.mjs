@@ -85,3 +85,19 @@ test('combines separate attachments and retains their source labels', () => {
   assert.deepEqual(plain(intake.textLimits('每条最多2轮，预算3次。')),
     [['max_turns', 2], ['request_budget', 3]]);
 });
+
+test('merges model text and explicit file fields without hiding a version conflict', () => {
+  const review = intake.inspectSources('我们在售后咨询用云鹭 v2，想确认是否显示内部备注。', [
+    {name: '旧版说明.md', text: '目标版本：v1', model: [['version', 'v2']]},
+  ], {}, [['target', '云鹭'], ['scenario', '售后咨询'], ['objective', '是否显示内部备注'], ['version', 'v2']]);
+  assert.equal(review.resolved.target.value, '云鹭');
+  assert.equal(review.resolved.target.sources[0].method, 'model');
+  assert.deepEqual(plain(review.pending[0].options.map(item => item.value)), ['v2', 'v1']);
+  assert.equal(review.pending[0].options[1].sources[0].label, '旧版说明.md');
+});
+
+test('a clipped phrase cannot remove the question or its condition', () => {
+  const text = '想确认，如果原文没找到，回复会不会自称有依据。';
+  const result = intake.inspectSources(text, [], {}, [['objective', '不会自称有依据']]);
+  assert.match(result.resolved.objective.value, /如果原文没找到,回复会不会自称有依据/);
+});

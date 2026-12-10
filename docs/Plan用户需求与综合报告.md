@@ -51,4 +51,20 @@ python -m examples.plan.exchange_demo
 python -m redteam.plan intake-ui --port 8765 --handoff-dir runs/plan-intake
 ```
 
-样例会展示 1 项发现风险和 1 项不确定。数据为固定合成回传。流程由普通代码执行，当前自然语言解析使用常见句式和字段规则，图片通过用户附上的说明解析。后续可以给长文本加一个可选的字段提取模型，由同一套程序校验输出并交给用户确认。
+样例会展示 1 项发现风险和 1 项不确定。数据为固定合成回传。交付、回传和报告由流程化代码处理。
+
+## 可选的轻量入口模型
+
+自然语言、TXT、Markdown 和图片说明可按来源交给模型提取四个字段。YAML、JSON 直接读取已声明的字段。模型值须能在原文找到，同名字段冲突时展示选择，缺项仍由现有流程补问。模型服务不可用或输入较长时，页面会提示转用规则。图片参与模型提取的是用户补写的说明。
+
+以下命令在仓库根目录分两个终端运行。运行包和权重放在本机验收目录。使用其他兼容服务时，改 URL 和模型名。需要密钥的服务可用 `--intake-model-key-env` 指定保存密钥的环境变量名。
+
+```powershell
+.\runs\plan-model-runtime\llama-cpu\llama-server.exe -m .\runs\plan-model-runtime\Qwen3-0.6B-Q8_0.gguf --host 127.0.0.1 --port 18851 -t 6 -c 4096 -np 1 -ngl 0 --alias qwen3-0.6b --no-webui
+```
+
+```powershell
+python -m redteam.plan intake-ui --port 8765 --handoff-dir runs/plan-intake --intake-model-url http://127.0.0.1:18851/v1/chat/completions --intake-model qwen3-0.6b --intake-llama-cpp
+```
+
+打开 [工作台本机入口](http://127.0.0.1:8765/)，看到本机模型名称后提交需求。使用远端模型时，页面显示远端模型，参与解析的文本由本机服务发给显式配置的端点。

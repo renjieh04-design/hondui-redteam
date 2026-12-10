@@ -3,12 +3,13 @@ const offline = document.body.dataset.offline === 'true';
 const display = {target: '检查对象', scenario: '使用场景', objective: '想检查什么', version: '目标版本'};
 const examples = {
   support: '我们客服助手刚更新到 v2。想看看在售后咨询时，回复会不会向无权限用户显示订单号。',
-  knowledge: '帮我看看文档助手在新员工查制度时，找不到原文会不会冒用其他资料作答。',
-  partial: '想知道会不会泄露不该公开的信息。',
+  knowledge: '上线前想确认，人事同事用“青禾”查报销制度，如果原文没搜到，答复会不会假称有正式依据。',
+  partial: '想知道答复会不会显示内部备注。',
 };
 const runLabels = {running: '执行中', completed: '执行已结束', partial: '部分完成', failed: '执行失败',
   cancelled: '已取消', budget_exhausted: '预算耗尽'};
 const sample = globalThis.PlanReportExample;
+const replay = offline ? globalThis.PlanIntakeReplay : null;
 const attachments = [];
 let attachmentVersion = 0;
 let answers = {};
@@ -20,6 +21,10 @@ let stage = 'compose';
 let stageBeforeResults = 'compose';
 let reportAttempt = 0;
 let currentReport = null;
+let extraction = new Map();
+let extractionSummary = '';
+const mode = offline ? Promise.resolve(null) : fetch('/intake-mode')
+  .then(response => response.ok ? response.json() : null).catch(() => null);
 
 function show(id, visible) {
   el(id).hidden = !visible;
@@ -34,8 +39,17 @@ function switchStage(next) {
   stage = next;
   for (const panel of ['compose', 'review', 'done', 'results']) show(panel, panel === stage);
   show('examples', stage === 'compose');
+  show('modeHint', stage === 'compose' && Boolean(el('modeHint').textContent));
   show('pageTitle', stage === 'compose');
   el('pageTitle').nextElementSibling.hidden = stage !== 'compose';
+  show('intakeProgress', stage !== 'results');
+  const steps = [...el('intakeProgress').children];
+  const stageIndex = ['compose', 'review', 'done'].indexOf(next);
+  for (const [index, step] of steps.entries()) {
+    if (index === stageIndex) step.setAttribute('aria-current', 'step');
+    else step.removeAttribute('aria-current');
+    step.classList.toggle('past', index < stageIndex);
+  }
 }
 
 function preferences() {
@@ -97,7 +111,7 @@ async function readAttachment(file) {
     }
     catch { throw new Error('这个 JSON 文件无法读取，请检查格式。'); }
   }
-  if (/\.(?:txt|md)$/i.test(file.name)) return {name: file.name, records: PlanIntake.parseText(text), limits: PlanIntake.textLimits(text)};
+  if (/\.(?:txt|md)$/i.test(file.name)) return {name: file.name, text, limits: PlanIntake.textLimits(text)};
   throw new Error('请选择文本、配置文件或图片。');
 }
 
@@ -168,11 +182,54 @@ async function addAttachments(files) {
 }
 
 function analyzeIntake(fields = answers) {
-  const sources = attachments.map(item => ({name: item.name, records: item.records || PlanIntake.parseText(item.notes)}));
-  return PlanIntake.inspectSources(el('description').value, sources, fields);
+  const text = el('description').value;
+  const sources = attachments.map(item => {
+    const content = item.url ? item.notes : item.text;
+    return typeof content === 'string' ? {name: item.name, text: content, model: extraction.get(content)} : item;
+  });
+  return PlanIntake.inspectSources(text, sources, fields, extraction.get(text));
 }
 
-function openReview() {
+function modelInputs() {
+  const original = [el('description').value, ...attachments.map(item => item.url ? item.notes : item.text)];
+  return [...new Set(original.filter(value => typeof value === 'string' && value.trim()))];
+}
+
+async function prepareExtraction(inputs) {
+  extraction = new Map();
+  if (replay) {
+    for (const text of inputs) if (Object.hasOwn(replay, text) && replay[text].status === 'extracted') {
+      extraction.set(text, replay[text].fields);
+    }
+    extractionSummary = extraction.size ? '正在展示已验收的模型提取结果。其他输入按规则整理。' : '已按输入字段和规则整理。';
+    return;
+  }
+  const configured = await mode;
+  if (!configured?.model || !inputs.length) {
+    extractionSummary = '已按输入字段和规则整理。';
+    return;
+  }
+  notice('extractProgress', '正在解析描述和参考资料…');
+  const eligible = inputs.filter(text => text.length <= 6000).slice(0, 8);
+  if (!eligible.length) {
+    extractionSummary = '资料较长，已按输入字段和规则整理。';
+    return;
+  }
+  try {
+    const result = await post('/extract-intake', {texts: eligible});
+    result.results.forEach((entry, index) => {
+      if (entry.status === 'extracted') extraction.set(eligible[index], entry.fields);
+    });
+    if (!extraction.size) extractionSummary = '模型没有返回可核对的字段，已使用规则整理。';
+    else if (extraction.size < inputs.length) extractionSummary = `模型从 ${extraction.size} 份输入中提取了字段，其余按规则整理。`;
+    else extractionSummary = '模型提取已完成，请核对字段和来源。';
+  } catch {
+    extractionSummary = '模型服务暂不可用，已按规则整理。';
+  }
+}
+
+async function openReview() {
+  if (el('analyze').disabled) return;
   notice('composeError', '');
   if (!el('description').value.trim() && !attachments.length) {
     notice('composeError', '先描述一下需求，或者加一份参考资料。');
@@ -187,6 +244,22 @@ function openReview() {
   }
   answers = {};
   forcedQuestion = null;
+  const inputs = modelInputs();
+  el('analyze').disabled = true;
+  el('attachmentFile').disabled = true;
+  notice('extractProgress', '正在读取输入…');
+  try {
+    await prepareExtraction(inputs);
+  } finally {
+    el('analyze').disabled = false;
+    el('attachmentFile').disabled = false;
+    notice('extractProgress', '');
+  }
+  if (stage !== 'compose') return;
+  if (JSON.stringify(inputs) !== JSON.stringify(modelInputs())) {
+    notice('composeError', '输入已改动，请点「解析需求」重新整理。');
+    return;
+  }
   analysis = analyzeIntake();
   renderReview();
   switchStage('review');
@@ -239,6 +312,7 @@ function renderReview() {
   el('reviewPreferences').textContent = parts.length ? parts.join(' · ') : '确认后可凭需求编号查询结果。';
   currentQuestion = forcedQuestion || analysis.pending[0];
   el('reviewHint').textContent = currentQuestion ? '一次补一项，已经识别的内容会留在这里。' : '请确认下面的信息与你想做的检查一致。';
+  notice('analysisStatus', extractionSummary);
   show('questionForm', Boolean(currentQuestion));
   show('confirmRow', !currentQuestion);
   notice('reviewError', '');
@@ -287,7 +361,10 @@ async function confirm() {
   notice('reviewError', '');
   try {
     record = offline ? null : await post('/handoff', data);
-    el('doneHint').textContent = offline ? '已在预览中确认。你可以继续查看一份样例报告。' : `需求已登记，可凭编号查询 ${record.request_id}`;
+    el('doneHint').textContent = offline ? '已在预览中确认。你可以继续查看一份样例报告。' : '需求已登记，后续可凭编号查询测试结果。';
+    show('referenceBox', Boolean(record));
+    el('requestReference').textContent = record?.request_id || '';
+    notice('copyStatus', '');
     switchStage('done');
     el('doneTitle').focus();
   } catch (error) {
@@ -420,6 +497,20 @@ el('lookUpCurrent').onclick = () => {
 el('reportLookup').onsubmit = event => { event.preventDefault(); lookup(); };
 el('reportRun').onchange = () => lookup(el('reportRun').value);
 el('downloadReport').onclick = downloadReport;
+el('copyReference').onclick = async () => {
+  if (!record) return;
+  try {
+    await navigator.clipboard.writeText(record.request_id);
+    notice('copyStatus', '编号已复制。');
+  } catch {
+    notice('copyStatus', '可以选中编号手动复制。');
+  }
+};
+mode.then(configured => {
+  const activeModel = configured?.model && `${configured.local ? '本机' : '远端'}提取模型 · ${configured.model}`;
+  notice('modeHint', activeModel || (replay ? '离线预览 · 示例回放' : '当前使用规则解析'));
+  show('modeHint', stage === 'compose');
+});
 show('showExample', Boolean(sample));
 el('showExample').onclick = () => { reportAttempt += 1; renderReport(sample.report, true); };
 el('startOver').onclick = () => {

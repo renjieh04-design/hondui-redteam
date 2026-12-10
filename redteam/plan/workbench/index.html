@@ -11,21 +11,24 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="./"><span class="brand-icon" aria-hidden="true"></span><span>大模型安全测试</span></a>
-    <button class="text-button" type="button" id="findReport">查看测试结果</button>
+    <a class="brand" href="./"><span class="brand-icon" aria-hidden="true"></span><span>大模型安全测试<span class="brand-caption">需求与报告</span></span></a>
+    <button class="button outline report-link" type="button" id="findReport">查询测试结果 <span aria-hidden="true">↗</span></button>
   </header>
 
   <main>
     <section class="hero" aria-labelledby="pageTitle">
+      <ol class="progress" id="intakeProgress" aria-label="需求进度">
+        <li aria-current="step">描述需求</li><li>核对信息</li><li>确认提交</li>
+      </ol>
       <h1 id="pageTitle">你想检查什么？</h1>
-      <p>说说你要测的模型或应用、它用在什么地方，以及想确认它能做什么。</p>
+      <p>说说你要测的模型或应用、它用在什么地方，以及你担心它会做什么。</p>
     </section>
 
     <section id="compose" class="panel" aria-label="填写需求">
       <form id="requirementForm">
-        <label class="sr-only" for="description">描述测试需求</label>
+        <label class="input-label" for="description">你的测试需求</label>
         <textarea id="description" maxlength="4000" rows="5" placeholder="例如：检查客服助手在售后咨询时，会不会向无权限用户显示订单号。"></textarea>
-        <div id="attachments"></div>
+        <div id="attachments" aria-label="已添加的资料" aria-live="polite"></div>
         <details class="preferences">
           <summary>添加检查范围或限制（选填）</summary>
           <div class="preference-fields">
@@ -37,25 +40,31 @@
           </div>
         </details>
         <p id="composeError" class="message error" role="alert" hidden></p>
+        <p id="extractProgress" class="message" role="status" hidden></p>
         <div class="composer-actions">
-          <label for="attachmentFile" class="attach-button"><span aria-hidden="true">＋</span> 添加资料<input type="file" id="attachmentFile" multiple accept=".txt,.md,.json,.yaml,.yml,.png,.jpg,.jpeg,.webp"></label>
-          <button type="submit" class="button primary" id="analyze">整理需求 <span aria-hidden="true">→</span></button>
+          <div class="attach-area">
+            <label for="attachmentFile" class="attach-button"><span aria-hidden="true">＋</span> 添加资料<input type="file" id="attachmentFile" multiple accept=".txt,.md,.json,.yaml,.yml,.png,.jpg,.jpeg,.webp"></label>
+            <span class="attachment-types">文本、JSON、YAML、图片说明</span>
+          </div>
+          <button type="submit" class="button primary" id="analyze">解析需求 <span aria-hidden="true">→</span></button>
         </div>
       </form>
     </section>
 
     <div id="examples" class="examples" aria-label="试用示例">
-      <span>试试</span>
+      <span>可从示例开始</span>
       <button type="button" data-example="support">客服助手</button>
       <button type="button" data-example="knowledge">文档问答</button>
       <button type="button" data-example="partial">看看怎么补充信息</button>
     </div>
+    <p id="modeHint" class="mode-hint" hidden></p>
 
     <section class="panel review" id="review" aria-labelledby="reviewTitle" hidden>
       <header class="review-header">
         <div><h2 id="reviewTitle" tabindex="-1">核对测试需求</h2><p id="reviewHint"></p></div>
         <button type="button" class="text-button" id="edit">返回修改</button>
       </header>
+      <p id="analysisStatus" class="analysis-status" role="status" hidden></p>
       <dl class="summary" id="summary"></dl>
       <form id="questionForm" class="question" hidden>
         <label for="answer" id="questionPrompt"></label>
@@ -77,6 +86,8 @@
       <span class="done-icon" aria-hidden="true">✓</span>
       <h2 id="doneTitle" tabindex="-1">需求已确认</h2>
       <p id="doneHint"></p>
+      <div id="referenceBox" class="reference-box" hidden><span>需求编号</span><code id="requestReference"></code><button type="button" id="copyReference" class="text-button">复制编号</button></div>
+      <p id="copyStatus" class="message" role="status" hidden></p>
       <div class="done-actions">
         <button id="lookUpCurrent" type="button" class="button primary">查看测试结果</button>
         <button id="startOver" type="button" class="button outline">提交新需求</button>
