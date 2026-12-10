@@ -96,12 +96,12 @@ def _text_fields(text: str, *, labelled_only: bool = False) -> list[tuple[str, s
     return fields
 
 
-def _read_yaml(path: Path) -> list[tuple[str, object]]:
+def _yaml_fields(text: str) -> list[tuple[str, object]]:
     try:
-        data = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+        data = yaml.safe_load(text)
     except (yaml.YAMLError, OSError, ValueError, OverflowError, RecursionError, LookupError,
             AttributeError, TypeError):
-        raise ReviewError("请检查需求 YAML 的文件路径、编码和格式。") from None
+        raise ReviewError("请检查需求 YAML 的格式。") from None
     if data is None:
         return []
     if not isinstance(data, dict):
@@ -119,6 +119,10 @@ def _read_yaml(path: Path) -> list[tuple[str, object]]:
     return fields
 
 
+def _read_yaml(path: Path) -> list[tuple[str, object]]:
+    return _yaml_fields(path.read_text(encoding="utf-8-sig"))
+
+
 def _attachment_fields(path: Path) -> list[tuple[str, object]]:
     suffix = path.suffix.lower()
     if suffix in IMAGE_SUFFIXES:
@@ -134,7 +138,8 @@ def _attachment_fields(path: Path) -> list[tuple[str, object]]:
 
 
 def prepare_draft(
-    text: str | None, yaml_path: Path | None, attachments: list[Path], answers: list[str]
+    text: str | None, yaml_path: Path | None, attachments: list[Path], answers: list[str],
+    *, yaml_text: str | None = None, attached_text: str | None = None,
 ) -> dict:
     """Combine field values, retaining source and surfacing unresolved conflicts."""
     values: dict[str, list[dict]] = {field: [] for field in QUESTIONS}
@@ -156,6 +161,11 @@ def prepare_draft(
         collect(_text_fields(text), "text")
     if yaml_path is not None:
         collect(_read_yaml(yaml_path), f"yaml:{yaml_path.name}")
+    if yaml_text is not None:
+        collect(_yaml_fields(yaml_text), "yaml")
+    if attached_text and not collect(_text_fields(attached_text, labelled_only=True), "attachment"):
+        questions.append({"field": "attachment", "reason": "unavailable", "source": "attachment",
+                          "prompt": "请按字段补充附件里的目标、版本或检查范围。"})
     for index, path in enumerate(attachments, 1):
         source = f"attachment:{index}:{path.name}"
         try:

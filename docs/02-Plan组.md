@@ -95,6 +95,8 @@ python -m redteam.plan confirm --config examples/demo.yaml --cases examples/case
 
 ## Plan 配置与回执联调
 
+资源预检、用户原型、固定基线比较和归档回执的本地验收见 [Plan 交接与验收](Plan交接验收.md)。
+
 下面的样例使用两条固定格式用例，展示配置审核、交接登记和回执查询。Plan 配置通过独立的 YAML 加载，`RunConfig` 和 `TestPlan` 继续按公共接口使用。配置提交给测试人员确认时，选中用例、轮数、预算、优先级和已导入的测绘摘要一起计入版本。
 
 ```powershell
