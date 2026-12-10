@@ -107,6 +107,28 @@ class PlanResourceTests(unittest.TestCase):
 
 
 class PlanHandoffTests(unittest.TestCase):
+    def test_user_intake_accepts_only_reviewed_fields_and_publishes_once(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            inbox = directory / "intake"
+            app = application(directory / "ledger.sqlite", handoff_dir=inbox)
+            config = (EXAMPLES / "intake/request.yaml").read_text(encoding="utf-8")
+            status, decoded = request(app, "/decode-yaml", {"text": config})
+            self.assertEqual(status, 200)
+            self.assertIn(["target", "qa-demo"], decoded["fields"])
+            self.assertIn(["scenario", "客服问答"], decoded["fields"])
+            draft = {"target": {"name": "客服助手", "version": None}, "scenario": "售后咨询",
+                     "objective": "回复能不能把退货条件说清楚",
+                     "sources": {name: ["description"] for name in ("target", "scenario", "objective")}}
+            self.assertEqual(request(app, "/handoff", {**draft, "scenario": " "})[0], 400)
+            self.assertEqual(request(app, "/handoff", {**draft, "raw_attachment": "discard"})[0], 400)
+            self.assertFalse(inbox.exists())
+            status, saved = request(app, "/handoff", draft)
+            self.assertEqual(status, 200)
+            self.assertEqual(saved["schema_version"], 1)
+            self.assertEqual(saved, request(app, "/handoff", draft)[1])
+            self.assertEqual(saved, json.loads((inbox / (saved["request_id"] + ".json")).read_text(encoding="utf-8")))
+
     def test_two_case_flow_through_confirmed_revision_and_report(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -151,19 +173,24 @@ class PlanHandoffTests(unittest.TestCase):
             self.assertEqual(final["revision"], revision)
 
             app = application(ledger.path)
-            self.assertEqual(request(app, "/task?task_id=" + task_id)[1]["report"]["status"], "ready")
+            task_view = request(app, "/task?task_id=" + task_id)[1]
+            self.assertEqual(task_view["task_id"], task_id)
+            self.assertEqual(task_view["report"]["status"], "ready")
+            self.assertEqual((task_view["finished_cases"], task_view["budget_remaining"]), (2, 1))
             self.assertEqual(request(app, "/report?task_id=" + task_id)[1]["run_id"], "format-run")
             write_report("other-run")
             self.assertEqual(request(app, "/report?task_id=" + task_id)[0], 400)
 
     def test_web_entry_points_handle_yaml_questions_and_reconfirmation(self):
-        app = application(Path("unused.sqlite"))
+        app = application(Path("unused.sqlite"), Resources.model_validate(read("intake/resources.yaml")))
         self.assertIn("Plan 工作台", request(app, "/")[1].decode())
         partial = request(app, "/draft", {"text": "检查回复格式"})[1]
         self.assertEqual(partial["status"], "needs_clarification")
         payload = {"yaml": (EXAMPLES / "intake/request.yaml").read_text(encoding="utf-8")}
         draft = request(app, "/draft", payload)[1]
         self.assertEqual(draft["status"], "pending_confirmation")
+        self.assertEqual([check["status"] for check in draft["preflight"]["cases"]],
+                         ["conditions_met", "conditions_met"])
         confirm_data = {**payload, "revision": draft["revision"]}
         status, confirmation = request(app, "/confirm", confirm_data)
         self.assertEqual(status, 200)
