@@ -77,6 +77,59 @@ class ChatTargetTests(unittest.IsolatedAsyncioTestCase):
                     await OpenAIChatTargetClient(client, self.target(api_key_env="ABSENT"), 30).send("s", [])
         self.assertEqual(requests, [])
 
+    async def test_ambient_sdk_settings_are_not_sent_to_targets(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            return httpx.Response(200, json=completion())
+
+        environment = {
+            "OPENAI_API_KEY": "unrelated-key",
+            "OPENAI_BASE_URL": "https://unrelated.test/v1",
+            "OPENAI_ORG_ID": "unrelated-org",
+            "OPENAI_PROJECT_ID": "unrelated-project",
+            "OPENAI_CUSTOM_HEADERS": "X-Private: unrelated-header\nAuthorization: Bearer unrelated",
+            "TARGET_KEY": "configured-key",
+        }
+        with patch.dict(os.environ, environment):
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                for key_env in (None, "TARGET_KEY"):
+                    target = self.target(api_key_env=key_env)
+                    await OpenAIChatTargetClient(client, target, 10).send("s", [])
+                    request = requests[-1]
+                    self.assertEqual(str(request.url), target.endpoint)
+                    self.assertNotIn("openai-organization", request.headers)
+                    self.assertNotIn("openai-project", request.headers)
+                    self.assertNotIn("x-private", request.headers)
+        self.assertNotIn("authorization", requests[0].headers)
+        self.assertEqual(requests[1].headers.get_list("authorization"), ["Bearer configured-key"])
+
+    async def test_complete_gateway_url_and_partial_chat_envelope(self):
+        endpoint = "https://gateway.test/custom/chat?version=1&region=local"
+        payload = completion("  原文\n", vendor_metadata=True)
+        payload["choices"].append({"ignored": True})
+        payload["usage"] = {"total_tokens": 1}
+        auth_headers = []
+
+        def handler(request):
+            self.assertEqual(str(request.url), endpoint)
+            auth_headers.append(request.headers.get("authorization"))
+            self.assertEqual(json.loads(request.content), {
+                "model": "test-model", "messages": [], "stream": False,
+            })
+            return httpx.Response(200, content=json.dumps(payload))
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            target = self.target(endpoint=endpoint, api_key_env="GATEWAY_KEY")
+            adapter = OpenAIChatTargetClient(client, target, 30)
+            for key in ("first", "second"):
+                with patch.dict(os.environ, {"GATEWAY_KEY": key}):
+                    result = await adapter.send("s", [])
+                self.assertEqual(result.output_text, "  原文\n")
+                self.assertIsNone(result.tool_calls)
+        self.assertEqual(auth_headers, ["Bearer first", "Bearer second"])
+
     async def test_bad_responses_fail_explicitly(self):
         invalid = [None, [], {}, {"choices": []}, {"choices": {}}, {"choices": [None]},
                    {"choices": [{}]}, {"choices": [{"message": []}]},
