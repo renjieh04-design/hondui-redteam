@@ -44,10 +44,12 @@ python examples/mock_server.py --mode fixed
 | 组 | 文件 | 职责 |
 |---|---|---|
 | Plan | `redteam/plan/` | 配置校验、加载用例、计划快照 |
-| Execute | `redteam/execute/` | 多轮循环、目标调用、会话和截止时间 |
-| 武器库 | `redteam/arsenal/`、`examples/cases.yaml` | 策略、攻击模型调用、用例及评分映射 |
+| Execute | `redteam/execute/` | 策略智能体运行、上下文组织、资产与模型调用、多轮控制、目标适配及超时管理 |
+| 武器库 | `redteam/arsenal/`、`examples/cases.yaml` | 提供用例、评分映射、提示词、策略资产（可采用 Skill 形式）及攻击模型服务接口 |
 | 评估 | `redteam/evaluate/` | 规则判定、证据、报告 |
 | 存储 | `redteam/storage/` | 三张表的读写 |
+
+上表说明各组的职责归属。Demo v1 的默认策略实现 `OpenAICompatibleStrategy` 仍位于 `redteam/arsenal/`，现有代码通过 `AttackStrategy` 接口交接。详见[总体架构](docs/01-总体架构.md#职责边界)。
 
 五个组各占一个包，包的 `__init__.py` 是组对外唯一入口，包内文件由各组自由组织；
 `tests/test_boundaries.py` 自动检查组间不直接互相 import，第二个测试保证各组对外入口完整。
