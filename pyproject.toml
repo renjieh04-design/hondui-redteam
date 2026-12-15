@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "minimal-redteam-demo"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "httpx>=0.27,<1", "Jinja2>=3.1,<4"]
+dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "httpx>=0.27,<1", "Jinja2>=3.1,<4", "openai>=2.44,<3"]
 
 [project.scripts]
 redteam = "redteam.__main__:main"
