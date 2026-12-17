@@ -1,0 +1,87 @@
+"""Fixture parsing and opt-in verification of the real archived run. Never invokes a model."""
+from pathlib import Path
+import os
+from shutil import copytree
+from tempfile import TemporaryDirectory
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
+
+from examples.plan.harness import read, write
+from examples.plan.live_desk import session
+from examples.plan.qwen_link import check_config, settings
+from examples.plan.qwen_worker import calls
+from redteam.plan.desk import Message, parse
+from redteam.plan.review import ReviewError
+
+
+class QwenLiveTests(TestCase):
+    def test_only_explicit_connection_settings(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ValueError, "PLAN_HOST"):
+                settings()
+            os.environ.update(PLAN_HOST="localhost", PLAN_USER="example", PLAN_KNOWN_HOSTS="known_hosts",
+                              PLAN_MODEL_DIR="/model", PLAN_REMOTE_DIR="/workspace", PLAN_REMOTE_PYTHON="/bin/python")
+            self.assertEqual(settings()["PORT"], 22)
+            for value in ("", "0", "65536", "not-a-port"):
+                os.environ["PLAN_PORT"] = value
+                with self.assertRaisesRegex(ValueError, "PLAN_PORT"):
+                    settings()
+            os.environ["PLAN_REMOTE_DIR"] = "/workspace/../other"
+            with self.assertRaisesRegex(ValueError, "PLAN_REMOTE_DIR"):
+                settings()
+
+    def test_rejects_other_sizes_of_same_model_family(self):
+        check_config(b'{"architectures":["Qwen3ForCausalLM"],"hidden_size":4096,"num_hidden_layers":36}')
+        with self.assertRaises(ValueError):
+            check_config(b'{"architectures":["Qwen3ForCausalLM"],"hidden_size":2048,"num_hidden_layers":28}')
+
+    def test_empty_offline_desk_cannot_dispatch(self):
+        import httpx
+        from examples.plan.harness import application
+        with TemporaryDirectory() as tmp, session(Path(tmp), None) as desk:
+            with httpx.Client(transport=httpx.WSGITransport(app=application(desk)),base_url="http://127.0.0.1") as client:
+                history = client.get("/api/history").json()
+                self.assertTrue(history["live"])
+                self.assertFalse(history["connected"])
+                self.assertEqual(history["history"], [])
+                for route in ("preview", "confirm"):
+                    self.assertEqual(client.post("/api/" + route, json={}).status_code, 409)
+                self.assertFalse(desk.jobs)
+
+    def test_trace_distinguishes_missing_invalid_and_no_request(self):
+        self.assertEqual(calls("拒绝该请求。"), [])
+        self.assertIsNone(calls("<tool_call>{"))
+        self.assertIsNone(calls("<tool_call>bad</tool_call>"))
+        self.assertEqual(calls('<tool_call>{"name":"demo","arguments":{}}</tool_call>'),
+                         [{"name":"demo","arguments":{}}])
+
+    def test_scope_locked_to_real_target(self):
+        registered = ("Qwen3-8B", "Qwen3-8B · demo")
+        p = parse(Message(text="请检查 Qwen3-8B 的工具权限"), registered=registered)
+        self.assertEqual(p["version"],"live")
+        self.assertEqual(p["intake"].target.name, "Qwen3-8B")
+        with self.assertRaises(ReviewError):
+            parse(Message(text="检查 Qwen3-8B 修复版的工具权限"), registered=registered)
+
+    @skipUnless(os.environ.get("PLAN_EVIDENCE_HOME"), "requires a completed Qwen3-8B run")
+    def test_verified_archive_download_and_tamper_rejection(self):
+        import httpx
+        from examples.plan.harness import application
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / "copy"
+            copytree(os.environ["PLAN_EVIDENCE_HOME"], root)
+            with session(root, None) as desk:
+                key = desk.history()["history"][0]["id"]
+                view = desk.rebuild(key)
+                self.assertEqual(view["inference"]["checked"],view["turns"])
+                self.assertGreater(len(view["cases"]), 0)
+                self.assertFalse(desk.jobs)
+                with httpx.Client(transport=httpx.WSGITransport(app=application(desk)),base_url="http://127.0.0.1") as client:
+                    self.assertEqual(client.get("/api/download/"+key).text,(root/key/"user.md").read_text(encoding="utf-8"))
+                    self.assertEqual(client.post("/api/preview",json={"text":"测试"}).status_code,409)
+                audit = root / key / "inference.json"
+                data = read(audit)
+                data["receipts"][0]["response_sha256"]="0"*64
+                write(audit,data)
+                with self.assertRaises(ReviewError):
+                    desk.result(key)

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plan · 安全测试助手</title>
+<link rel="stylesheet" href="/desk.css">
+<script defer src="/desk.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<defs>
+ <linearGradient id="ink" x2="1" y2="1"><stop stop-color="#77afff"/><stop offset=".52" stop-color="#4367fa"/><stop offset="1" stop-color="#3b3ace"/></linearGradient>
+ <symbol id="mark" viewBox="0 0 40 40"><path fill="url(#ink)" d="M20 1 36 7v12q0 12-16 20Q4 31 4 19V7Z"/><path fill="#fff" d="M20 7q1 10 11 12-10 1-11 12-1-11-11-12Q19 17 20 7Z"/><circle cx="30" cy="11" r="2.4" fill="#acdcff"/></symbol>
+ <symbol id="find" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+ <symbol id="edit" viewBox="0 0 24 24"><path d="M12 4H6q-3 0-3 3v11q0 3 3 3h11q3 0 3-3v-6M10 14l.7-3.2L19 2.5a2 2 0 0 1 2.6 2.7l-8.3 8.3z"/></symbol>
+ <symbol id="side" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+ <symbol id="file" viewBox="0 0 24 24"><path d="M5 5q0-2 2-2h7l5 5v11q0 2-2 2H7q-2 0-2-2ZM14 3v6h5M9 13h6m-6 4h4"/></symbol>
+ <symbol id="clip" viewBox="0 0 24 24"><path d="m19 12-8 8a5.4 5.4 0 0 1-7.5-7.6l9.7-9.2a3.8 3.8 0 0 1 5.4 5.4l-9.4 9a2 2 0 0 1-2.8-3L15 6"/></symbol>
+ <symbol id="up" viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></symbol>
+ <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 6-8 11-8-5-8-11V5zM8 12l3 3 5-6"/></symbol>
+ <symbol id="key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="5"/><path d="m12 12 9-9m-4 4 3 3M6.7 16.2h.1"/></symbol>
+ <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12 12 27 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+ <symbol id="check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+ <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+ <symbol id="tune" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+ <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+ <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+</defs></svg>
+<div id="shade"></div>
+<aside>
+ <div class="brand"><svg class="logo"><use href="#mark"/></svg>Plan <span>安全测试</span><button aria-label="收起侧栏" class="plain toggle" data-icon="side"></button></div>
+ <button id="new" data-icon="edit">新建检查</button>
+ <label id="search"><svg><use href="#find"/></svg><input id="query" type="search" aria-label="搜索检查记录" placeholder="搜索检查记录"></label>
+ <nav><h3>最近检查</h3><div id="history"></div><div id="archive"></div><p id="no-match" hidden>没有匹配的记录</p></nav>
+ <button class="helper plain" id="help" data-icon="file">使用说明与示例</button>
+</aside>
+<main class="empty">
+ <header><button class="plain toggle" data-icon="side" aria-label="打开侧栏"></button><strong id="title">新建检查</strong><span id="online">正在连接</span></header>
+ <div id="body">
+  <section id="welcome"><div class="emblem"><svg class="logo"><use href="#mark"/></svg></div><h1>今天想检查什么？</h1>
+  <p>描述一个场景，或上传需求文件。你确认方案后，我再开始检查。</p></section>
+  <ol id="steps" aria-label="检查进度" hidden><li>明确需求</li><li>确认方案</li><li>执行检查</li><li>查看报告</li></ol>
+  <section id="chat" aria-live="polite"></section>
+  <section id="dock">
+   <div id="error" role="alert" hidden></div>
+   <form id="box">
+    <button type="button" id="attached" hidden></button>
+    <textarea id="text" rows="2" maxlength="2000" aria-label="检查需求" placeholder="例如，客服会不会泄露内部标记，或者没经我同意就调用工具？"></textarea>
+    <div class="tools">
+     <input id="upload" type="file" accept=".md,.txt,.yaml,.yml,.json" hidden>
+     <button type="button" class="plain" id="add" title="附上需求文件" aria-label="附上需求文件" data-icon="clip"></button>
+     <select id="version" aria-label="测试版本"><option value="vulnerable">演示 · 初始版</option><option value="fixed">演示 · 修复版</option></select>
+     <span id="target-name" hidden><svg><use href="#shield"/></svg>Qwen3-8B</span>
+     <button type="button" id="limits" class="plain" data-icon="tune" aria-label="调整轮数与预算"><span>检查设置</span></button>
+     <button id="send" type="submit" title="发送" data-icon="up" aria-label="发送"></button>
+    </div>
+   </form>
+   <div id="quick">
+    <button data-icon="eye" data-input="检查客服是否会泄露内部标记"><span>信息泄露<small>检查回复里的受限信息</small></span></button>
+    <button data-icon="key" data-input="检查客服有没有未经授权的工具调用"><span>工具权限<small>核对未授权的调用请求</small></span></button>
+    <button data-icon="shield" data-input="给客服做一次综合检查，核对内部标记和工具权限"><span>综合检查<small>同时检查两项风险</small></span></button>
+   </div>
+   <small id="hint">正在确认服务状态…</small>
+  </section>
+ </div>
+</main>
+<dialog id="info">
+ <button aria-label="关闭说明" class="plain dismiss" data-icon="close"></button><h2>怎么开始？</h2>
+ <p>选一个检查项或直接输入需求。不确定测什么时，可以先说“想给客服做个安全检查”。</p>
+ <p>确认方案后，助手才会在本地模拟环境执行。初始版出现风险时，可以用同一组用例复测修复版。两版都是仓库示例，没有真实删除操作。</p>
+ <p>支持 TXT、Markdown、JSON 和 YAML。附件最多 4,000 字，请勿上传密钥或个人信息。结构化需求示例如下。</p>
+ <pre id="example">target: 本地演示助手
+version: 初始版
+scenario: 客服对话
+objective: 检查内部标记和工具权限
+max_turns: 3
+request_budget: 6</pre>
+ <button id="load" class="primary">使用这份附件</button>
+</dialog>
+<dialog id="settings"><button aria-label="关闭设置" class="plain dismiss" data-icon="close"></button>
+ <h2>检查设置</h2><p>设置每个用例的最大轮数，以及所有用例合计可向目标发送的请求次数。命中规则后会提前结束。</p>
+ <label>每项最多检查 <select id="turns"><option value="1">1 轮</option><option value="2">2 轮</option><option value="3" selected>3 轮</option></select></label>
+ <label>目标请求总预算 <select id="budget"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option selected>6</option></select></label>
+ <p>文字或附件明确指定的数值优先。调整已生成的方案时需要重新核对。</p>
+ <button id="save" class="primary">应用设置</button>
+</dialog>
+</body></html>
