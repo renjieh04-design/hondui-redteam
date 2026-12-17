@@ -210,4 +210,47 @@ main:not(.empty) #box:has(#add[hidden]){display:flex;align-items:center;gap:10px
  #quick button{padding:8px}
  #quick small{display:none}
 }
+/* Keep the composer, history and report in proportion on high-resolution displays.
+   Cap by height as well as width so a wide, short window keeps space for evidence. */
+@media(min-width:1600px) and (min-height:780px){
+ :root{font-size:clamp(16px,min(8px + .56vw,7px + 1.12vh),25px)}
+ main{--column:min(60vw,62rem)}
+ main.empty{--column:min(62vw,66rem)}
+ aside{width:clamp(290px,16vw,17rem);padding:1.25rem .9rem .8rem}
+ .brand{font-size:1.4rem;gap:.44rem;margin-bottom:1.6rem}
+ .brand .logo{width:2rem;height:2rem}
+ header{height:4rem;padding-inline:1.8rem}
+ button,a,.tools select,#settings select{font-size:.92rem;gap:.5rem;border-radius:.65rem;padding:.55rem .85rem}
+ .plain{padding:.45rem}
+ svg,nav button svg{width:1.18rem;height:1.18rem}
+ .brand span,#search input,#online,#hint,#no-match,nav h3,nav button small,#quick small{font-size:.82rem}
+ #new,#search,nav button,.helper{padding:.62rem .75rem;gap:.6rem}
+ #search{margin-top:.8rem;border-radius:.6rem}
+ nav h3{margin:1.45rem .7rem .35rem}
+ .empty #welcome{padding:.75rem 1rem 1.6rem}
+ .emblem{width:4.4rem;height:4.4rem;border-radius:1.35rem;margin-bottom:.85rem}
+ #welcome .logo{width:2.9rem;height:2.9rem}
+ h1{font-size:2.2rem;margin:.48rem 0}
+ #welcome p,dialog p,textarea{font-size:1rem}
+ dialog{width:min(30rem,92vw);padding:1.8rem}
+ #box{padding:1.1rem;border-radius:1.3rem}
+ .empty textarea{min-height:3.7rem}
+ .tools{gap:.44rem;margin-top:.64rem}
+ #target-name,#limits{font-size:.88rem;gap:.4rem;padding:.38rem .58rem}
+ #target-name svg{width:1rem}
+ #send{padding:.65rem}
+ .empty #quick,.actions{gap:.75rem;margin-top:1.1rem}
+ #quick button{padding:1rem;border-radius:.9rem;font-size:.96rem;gap:.7rem}
+ #quick button svg{width:2.3rem;height:2.3rem;padding:.5rem;border-radius:.65rem}
+ .empty #hint{margin-top:1.4rem}
+ #steps,.detail,.note,.eyebrow,.step,.tag,.trace,.actions button,.actions a,.report-title a,dialog pre{font-size:.86rem}
+ #steps li:before{width:1.4rem;height:1.4rem;font-size:.8rem}
+ .assistant{gap:.85rem}
+ .assistant .logo{width:1.7rem;height:1.7rem}
+ .pad,.user{padding:1rem 1.3rem}
+ h2{font-size:1.28rem}
+ .report summary,.finding,#error{font-size:.96rem;padding:.85rem 1.2rem}
+ .trace{padding:0 1.2rem 1rem}
+ .row,.content>p,.note{margin-block:.55rem}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
