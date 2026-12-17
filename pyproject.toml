@@ -8,8 +8,14 @@ version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = ["pydantic>=2.10,<3", "PyYAML>=6,<7", "httpx>=0.27,<1", "Jinja2>=3.1,<4", "openai>=2.44,<3"]
 
+[project.optional-dependencies]
+plan-ssh = ["paramiko>=4,<6"]
+
 [project.scripts]
 redteam = "redteam.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["redteam*"]
+
+[tool.setuptools.package-data]
+"redteam.plan" = ["workbench/*.html", "workbench/*.css", "workbench/*.js", "desk/*.html", "desk/*.css", "desk/*.js"]

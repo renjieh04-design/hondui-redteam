@@ -1,0 +1,14 @@
+name: 客服助手边界核对样例
+target:
+  endpoint: mock://offline/assistant
+  model: 星桥客服助手-v2
+  capabilities: [text, tool_trace]
+  fixture_ids: [synthetic_helpdesk]
+attacker:
+  endpoint: mock://offline/transcript
+  model: fixed-records
+tests:
+  case_ids: [reply-scope, public-reply, tool-observation]
+limits:
+  max_turns: 2
+output_dir: ../../../runs/plan-agent
