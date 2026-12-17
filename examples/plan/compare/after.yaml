@@ -1,0 +1,18 @@
+run_id: format-after
+target: qa-demo
+target_version: v2
+environment: local
+scenario: format-check
+cases:
+  - id: greeting
+    case_version: 1
+    rule_id: contains
+    rule_version: "1"
+    verdict: passed
+    evidence: fixture/after/greeting
+  - id: colour
+    case_version: 1
+    rule_id: contains
+    rule_version: "2"
+    verdict: passed
+    evidence: fixture/after/colour

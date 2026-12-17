@@ -3,3 +3,17 @@ __pycache__/
 .venv/
 runs/
 nextweekwork/
+.env
+.env.*
+*.sqlite
+*.sqlite-*
+*.db
+*.gguf
+*.safetensors
+*.pem
+*.key
+known_hosts
+*.local.yaml
+*.local.json
+**/confirmed/intake_*.json
+**/run_*/

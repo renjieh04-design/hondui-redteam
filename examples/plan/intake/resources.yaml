@@ -1,0 +1,44 @@
+targets:
+  - target: qa-demo
+    version: v2
+    environment: local
+    capabilities: [text]
+    evidence: [text]
+    source: fixture/target/qa-demo-v2
+cases:
+  - id: greeting
+    version: 1
+    capabilities: [text]
+    rule_id: contains
+    rule_version: "1"
+    source: fixture/cases/greeting
+  - id: colour
+    version: 1
+    capabilities: [text]
+    rule_id: contains
+    rule_version: "1"
+    source: fixture/cases/colour
+  - id: observed-format
+    version: 1
+    capabilities: [text]
+    fixtures: [format-trace]
+    rule_id: observed-format
+    rule_version: "1"
+    source: fixture/cases/observed-format
+rules:
+  - id: contains
+    version: "1"
+    required_evidence: [text]
+    source: fixture/rules/contains-v1
+  - id: observed-format
+    version: "1"
+    required_evidence: [text, tool_trace]
+    source: fixture/rules/observed-format-v1
+history:
+  - target: qa-demo
+    version: v2
+    environment: local
+    scenario: 客服问答
+    max_turns: 1
+    request_budget: 3
+    source: fixture/history/qa-demo-v2

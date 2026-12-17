@@ -68,6 +68,7 @@ class Receipt(LocalModel):
     task_id: TaskID
     sequence: Annotated[PositiveCount, Field(le=2**63 - 1)]
     event: Annotated[Event, Field(discriminator="kind")]
+    revision: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")] | None = None
 
 
 class PlanLedger:
@@ -147,11 +148,13 @@ class PlanLedger:
             return _view(self._read(conn, task_id))
 
     def record(self, receipt: Receipt, source_dir: Path) -> dict:
-        body = receipt.model_dump_json()
+        body = receipt.model_dump_json(exclude_none=True)
         uri = self.path.resolve().as_uri()
         with closing(sqlite3.connect(uri + "?mode=rw", uri=True)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             state = self._read(conn, receipt.task_id)
+            if receipt.revision is not None and receipt.revision != state["revision"]:
+                raise ReviewError("The receipt does not belong to this plan revision.")
             old = conn.execute(
                 "SELECT body FROM plan_receipts WHERE task_id = ? AND sequence = ?",
                 (receipt.task_id, receipt.sequence),

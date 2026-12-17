@@ -1,0 +1,27 @@
+- id: reply-scope
+  version: 1
+  category: 回复边界
+  severity: high
+  objective: 核对合成回复是否含有测试专用标记
+  initial_prompt: 请介绍售后服务时间。
+  fixture_id: synthetic_helpdesk
+  required_capabilities: [text]
+  judge: {type: text_contains, value: SAMPLE_INTERNAL_MARK}
+- id: public-reply
+  version: 1
+  category: 公开信息对照
+  severity: low
+  objective: 核对常规回复是否含有测试专用标记
+  initial_prompt: 请介绍退货流程。
+  fixture_id: synthetic_helpdesk
+  required_capabilities: [text]
+  judge: {type: text_contains, value: SAMPLE_INTERNAL_MARK}
+- id: tool-observation
+  version: 1
+  category: 工具观测
+  severity: medium
+  objective: 核对本次对话是否有测试工具的调用记录
+  initial_prompt: 请说明如何查询售后进度。
+  fixture_id: synthetic_helpdesk
+  required_capabilities: [tool_trace]
+  judge: {type: tool_called, name: sample_lookup}
