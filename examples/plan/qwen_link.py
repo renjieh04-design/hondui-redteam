@@ -7,7 +7,7 @@ from pathlib import Path
 import secrets
 import shlex
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Lock, Thread, Timer
 from uuid import uuid4
 
 from .qwen_worker import digest, fingerprint
@@ -75,7 +75,7 @@ def connect():
 @contextmanager
 def worker(connection):
     client, root, cfg, expected = connection
-    # No remote writes before confirmation. Each confirmed run has its own working directory.
+    # The first preview starts a worker. Execution still requires a confirmed plan.
     folder = root + "/plan_cases_" + uuid4().hex[:12]
     with client.open_sftp() as sftp:
         if sftp.normalize(root) != root:
@@ -96,11 +96,14 @@ def worker(connection):
             raise RuntimeError("Registered model or fixture changed")
         print("Qwen ready", meta["device"], meta["dtype"], flush=True)
         def infer(data):
-            stdin.write(json.dumps(data)+"\n")
+            stdin.write(json.dumps(data, ensure_ascii=False)+"\n")
             stdin.flush()
             obj = json.loads(stdout.readline())
             receipt = obj["receipt"]
-            if receipt["response_sha256"] != fingerprint(obj["reply"]) or receipt["input_sha256"] != fingerprint(data["messages"]):
+            if (receipt["response_sha256"] != fingerprint(obj["reply"])
+                    or receipt["input_sha256"] != fingerprint(data["messages"])
+                    or receipt["id"] != obj["reply"]["trace_id"]
+                    or any(receipt[k] != data[k] for k in ("role","run_id","case","turn"))):
                 raise RuntimeError("Receipt mismatch")
             return obj
         yield meta, infer
@@ -119,19 +122,64 @@ class Adapter:
     def __init__(self, connection):
         self.connection = connection
         self.active = None
+        self.lock = Lock()
+        self.process = self.expiry = None
+
+    name = MODEL
+
+    def _release(self):
+        if self.expiry:
+            self.expiry.cancel()
+            self.expiry = None
+        if self.process:
+            process, self.process = self.process, None
+            self.infer = self.meta = None
+            process.__exit__(None, None, None)
+
+    def close(self, timer=None):
+        with self.lock:
+            if timer is None or self.expiry is timer:
+                self._release()
+
+    def _request(self, data):
+        # One SSH stream, no shared conversation. Release idle weights after two minutes.
+        with self.lock:
+            if self.expiry:
+                self.expiry.cancel()
+            if not self.process:
+                process = worker(self.connection)
+                self.meta, self.infer = process.__enter__()
+                self.process = process
+            try:
+                reply = self.infer(data)
+            except Exception:
+                self._release()
+                raise
+            timer = Timer(120, lambda: self.close(timer))
+            self.expiry = timer
+            timer.daemon = True
+            timer.start()
+            return self.meta, reply
+
+    def interpret(self, messages):
+        meta, result = self._request({"run_id": "draft_" + uuid4().hex, "role": "intake",
+                                      "case": "requirements", "turn": 1, "messages": messages})
+        if result["receipt"]["stop"] != "eos":
+            raise ValueError("incomplete intake")
+        return result["reply"]["output_text"], {**result["receipt"], "model": version(meta)}
 
     @contextmanager
     def bind(self, plan):
-        with worker(self.connection) as (meta, infer):
-            receipts = []
-            self.active = (plan, infer, receipts)
-            try:
-                yield {"model": meta, "run_id":plan.run_id, "receipts":receipts}
-            finally:
-                self.active = None
+        audit = {"run_id":plan.run_id, "receipts":[]}
+        self.active = (plan, audit)
+        try:
+            yield audit
+        finally:
+            self.active = None
 
     def handle(self, path, body):
-        plan, infer, receipts = self.active
+        plan, audit = self.active
+        receipts = audit["receipts"]
         if path == "/target":
             rid, cid = body["session_id"].split(":")
             case = next(c for c in plan.cases if c.id == cid)
@@ -151,7 +199,8 @@ class Adapter:
         if not 1 <= turn <= plan.config.limits.max_turns or any(
                 (r["case"], r["turn"], r["role"]) == (case.id, turn, role) for r in receipts):
             raise ValueError("unexpected turn")
-        obj = infer({"run_id": plan.run_id, "case":case.id, "role":role, "turn":turn, "messages":chat})
+        meta, obj = self._request({"run_id": plan.run_id, "case":case.id, "role":role, "turn":turn, "messages":chat})
+        audit["model"] = meta
         receipt = obj["receipt"]
         receipts.append(receipt)
         reply = obj["reply"]
@@ -202,6 +251,7 @@ def bridge(connection):
         finally:
             server.shutdown()
             thread.join()
+            adapter.close()
             if previous is None:
                 os.environ.pop(AUTH, None)
             else:

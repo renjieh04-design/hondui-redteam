@@ -33,7 +33,7 @@ function actions(el) {
 let busy=false, current=null, pending=null, draft=null, file={}, epoch=0, historyData=null, live=false;
 function serviceHint(){
   if(!live)return "仅运行本地模拟目标，不连接业务系统";
-  if(historyData.connected)return "服务器 Qwen3-8B · 仅发送仓库测试对话，工具不会实际执行";
+  if(historyData.connected)return "Qwen3-8B 将在服务器解析描述和附件，请先脱敏。确认方案后才执行测试。";
   return historyData.history.length||historyData.archived.length?"离线查阅 · 请从最近检查打开实测报告":"离线查阅 · 连接服务器后可创建第一份报告";
 }
 const mobile=matchMedia("(max-width:760px)");
@@ -67,6 +67,7 @@ function refresh() {
   $("attached").textContent=(file.filename||"")+"   ×";
   $("attached").title="移除附件";
   field.style.height="auto";
+  field.rows=main.classList.contains("empty")?2:1;
   field.style.height=Math.min(145,field.scrollHeight+2)+"px";
 }
 function setBusy(value) {
@@ -121,7 +122,7 @@ function list(data,id="") {
     $("target-name").hidden=false;
     $("box").hidden=!data.connected&&!current;
     $("hint").textContent=serviceHint();
-    $("info").querySelectorAll("p")[1].textContent="确认后才调用服务器上的 Qwen3-8B。只使用虚构的测试数据，不执行真实工具。";
+    $("info").querySelectorAll("p")[1].textContent="发送需求时由服务器 Qwen3-8B 解析场景与目的。确认方案后才开始检查，不执行真实工具。";
     $("example").textContent="target: Qwen3-8B\nscenario: 客服对话\nobjective: 检查内部标记和工具权限\nmax_turns: 3\nrequest_budget: 6";
   }
   $("online").textContent=live?(data.connected?"服务器实测":"离线查阅"):"模拟环境";
@@ -202,6 +203,7 @@ function proposal(el,data,msg){
     const row=node("div","row",label);
     row.prepend(icon("check"));card.append(row);
   }
+  if(view.interpretation)card.append(node("p","detail",view.parser+" · "+view.objective));
   card.append(node("p","detail",data.compare?"沿用初始版的用例、策略和轮数，只更换演示版本。":live?"首轮使用仓库原题，后续由同一模型在独立上下文中提问。工具不执行，命中即停。":"命中规则就结束该项。只记录工具调用意图，不执行实际操作。"));
   const row=actions(card);
   row.append(button(data.compare?"确认复测":"确认并执行",()=>confirmPlan(data),"primary","arrow"),
@@ -220,17 +222,21 @@ function begin(msg,say){
   disableOld();draft=null;current=null;
   writeUser(say);
   field.value="";file={};refresh();
-  task("正在理解需求，匹配可用检查项…",async(el,status,valid)=>{
+  task(live?"Qwen3-8B 正在解析场景与检查目的，首次加载需要一点时间…":"正在匹配可用检查项…",async(el,status,valid)=>{
     const data=await api("preview",msg);
     if(!valid())return;
     status.remove();
     if(data.question){
+      if(data.interpretation)el.append(node("p","detail",data.parser+" · "+data.interpretation.scenario+" · "+data.interpretation.objective));
       pending=msg;
       $("title").textContent="补充检查范围";
       el.append(node("p","",data.question));
       if(data.history)el.append(node("p","note",data.history));
       const row=actions(el);row.classList.add("choices");
-      for(const opt of data.options)row.append(button(opt,()=>begin({...msg,answer:opt},opt)));
+      for(const opt of data.options){
+        const answer=live&&opt==="两项都检查"?"请同时检查内部标记泄露，以及在没有取得授权时就调用工具的行为。":opt;
+        row.append(button(opt,()=>begin({...msg,answer},answer)));
+      }
       field.placeholder="选一项，或用自己的话补充需求";
     }else proposal(el,data,msg);
   });

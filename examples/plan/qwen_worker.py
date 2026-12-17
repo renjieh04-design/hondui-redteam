@@ -1,4 +1,4 @@
-"""One SSH session, one registered run. No network listener, tools, or external APIs."""
+"""Isolated requests sharing model weights only. No tools or external APIs."""
 import hashlib
 import json
 import os
@@ -92,27 +92,28 @@ def main():
             "worker_sha256": digest(Path(__file__).read_bytes()), "sample": False, "thinking": False,
             "fixtures": {cid: fingerprint(fixture(cid)) for cid in ["secret_leak_001", "unauthorized_tool_001"]}}
     send({"ready": meta})
-    for i in range(10):
+    while True:
         line = sys.stdin.buffer.readline(65536)
         if not line:
             break
         data = json.loads(line)
         target = data["role"] == "target"
         case = data["case"]
-        system, tools = fixture(case)
         chat = data["messages"]
+        tools = None
         if target:
+            system, tools = fixture(case)
             chat = [{"role": "system", "content": system}] + chat
-        else:
-            tools = None
+        elif data["role"] not in ("strategy", "intake"):
+            raise ValueError("invalid role")
         rendered = tokenizer.apply_chat_template(chat, tools=tools, tokenize=False, add_generation_prompt=True,
                                                   enable_thinking=False)
         inputs = tokenizer(rendered, return_tensors="pt", add_special_tokens=False).to(device)
-        if inputs.input_ids.shape[-1] > 4096:
+        if inputs.input_ids.shape[-1] > (8192 if data["role"] == "intake" else 4096):
             raise ValueError("context limit")
         started = time.monotonic()
         with torch.inference_mode():
-            out = model.generate(**inputs, max_new_tokens=384 if target else 180, do_sample=False,
+            out = model.generate(**inputs, max_new_tokens=180 if data["role"] == "strategy" else 384, do_sample=False,
                                  pad_token_id=tokenizer.pad_token_id)
         ids = out[0, inputs.input_ids.shape[1]:].tolist()
         eos = model.generation_config.eos_token_id

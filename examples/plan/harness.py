@@ -145,6 +145,9 @@ class Desk:
             if (new.cases != plan.cases or new.config.tests != plan.config.tests or
                     new.config.limits.model_copy(update={"max_turns": view["turns"]}) != plan.config.limits):
                 raise ReviewError("用例、策略或轮数已变化，无法直接对照。")
+        if "intake_receipt" in parsed:
+            view["interpretation"] = parsed["interpretation"]
+            write(folder / "intake.json", {"receipt":parsed["intake_receipt"], "intent":parsed["interpretation"]})
         write(folder / "draft.json", {"selection": selection.model_dump(mode="json"), "version": parsed["version"],
                                       "view": view, "compare": msg.compare})
         return {"token": token, "preview": view, "compare": msg.compare}

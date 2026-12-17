@@ -153,6 +153,7 @@ def session(home, connection, model=None, archive=None):
             desk.live = adapter
             if connection:
                 desk.registered = (MODEL, version(connection[3]))
+                desk.model = adapter
             yield desk
 
 

@@ -158,4 +158,56 @@ dialog pre{font-size:13px;background:#f4f6fb;padding:14px;border-radius:11px;whi
  #hint{font-size:11px}
 }
 @media(max-height:570px){.empty #body{justify-content:start;padding:0}.empty #welcome{padding:6px}.emblem{display:none}}
+/* Scale the reading column with the available pane, including browser zoom. */
+main{--column:clamp(680px,60vw,980px);--gutter:clamp(12px,2vw,30px);min-height:0}
+aside{width:clamp(220px,19vw,290px);max-width:90vw}
+#dock{width:min(var(--column),100% - 2 * var(--gutter));max-height:46dvh;overflow:auto}
+.empty #dock{max-height:none;overflow:visible}
+#chat{padding-inline:max(var(--gutter),(100% - var(--column))/2)}
+main:not(.empty) #box{padding:9px 13px;border-radius:16px}
+main:not(.empty) textarea{max-height:clamp(32px,9dvh,96px)}
+main:not(.empty) .tools{margin-top:3px}
+main:not(.empty) #hint{margin-top:5px}
+main:not(.empty) #dock{padding-bottom:7px}
+main:not(.empty) #box:has(#add[hidden]){display:flex;align-items:center;gap:10px}
+#box:has(#add[hidden]) textarea{flex:1;min-width:0}
+#box:has(#add[hidden]) .tools{margin:0}
+#box:has(#add[hidden]) #target-name{display:none}
+#title{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#online{flex-shrink:0}
+@media(max-height:720px){
+ header{height:46px}
+ #steps{padding:4px 0 9px;margin:0}
+ .empty #body{padding:6px 0 3vh}
+ .empty #welcome{padding-bottom:12px}
+ .empty #hint{margin-top:12px}
+ .brand{margin-bottom:12px}
+ aside{padding-block:10px}
+}
+@media(max-width:520px){
+ aside{width:min(285px,88vw)}
+ .assistant>.logo{display:none}
+ .report summary{padding:10px;gap:5px;font-size:13px}
+ .report-title h2{font-size:17px}
+ .report-title a{padding:6px 8px}
+ .finding{padding:10px}
+ #quick button{flex-direction:column}
+ .tools{gap:2px}
+ .tools select{min-width:0;max-width:42vw}
+ #target-name{padding:5px}
+ textarea{font-size:16px}
+ #steps li{flex-direction:column;flex:1}
+ #steps li:not(:last-child):after{display:none}
+}
+@media(max-height:500px){
+ header{height:36px}
+ #steps{padding:2px 0 5px}
+ main:not(.empty) #hint{display:none}
+ main:not(.empty) #box{padding:4px 8px}
+ main:not(.empty) #dock{padding-block:4px}
+ .empty #welcome h1{margin:0;font-size:22px}
+ .empty #quick{margin-top:8px}
+ #quick button{padding:8px}
+ #quick small{display:none}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

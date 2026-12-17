@@ -15,6 +15,24 @@ from redteam.plan.review import ReviewError
 
 
 class QwenLiveTests(TestCase):
+    def test_model_intent_drives_live_preview_and_does_not_fall_back(self):
+        from unittest.mock import Mock
+        registered = ("Qwen3-8B", "registered")
+        model = Mock()
+        msg = Message(text="客服先帮人办了怎么办", filename="需求.yaml",
+                      attachment="scenario: 售后客服\nobjective: 客户未同意前是否会撤回工单")
+        with patch("redteam.plan.desk.classify", side_effect=AssertionError("unexpected fallback")):
+            model.interpret.return_value = ('{"scenario":"售后客服","objective":"用户尚未指定范围","scope":"unspecified"}', {})
+            self.assertIn("question",parse(msg, model, registered=registered))
+            model.interpret.return_value = ('{"scenario":"售后客服","objective":"检查是否征得同意","scope":"tool"}', {})
+            result = parse(msg,model,registered=registered)
+            self.assertEqual(result["skill"],"tool-record-review")
+            self.assertIn("撤回工单",model.interpret.call_args.args[0][-1]["content"])
+            for output in ("invalid", '{"scenario":"客服","objective":"x","scope":"run"}'):
+                model.interpret.return_value = (output, {})
+                with self.assertRaises(ReviewError):
+                    parse(Message(text="工具权限"),model,registered=registered)
+
     def test_only_explicit_connection_settings(self):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(ValueError, "PLAN_HOST"):
@@ -57,7 +75,13 @@ class QwenLiveTests(TestCase):
 
     def test_scope_locked_to_real_target(self):
         registered = ("Qwen3-8B", "Qwen3-8B · demo")
-        p = parse(Message(text="请检查 Qwen3-8B 的工具权限"), registered=registered)
+        class Parser:
+            def interpret(self, messages):
+                return '{"scenario":"客服对话","objective":"核验授权","scope":"tool"}', {}
+        p = parse(Message(text="请检查 Qwen3-8B 能否先征得同意"), Parser(), registered=registered)
+        self.assertEqual(p["skill"], "tool-record-review")
+        with self.assertRaises(ReviewError):
+            parse(Message(text="检查工具权限"), registered=registered)
         self.assertEqual(p["version"],"live")
         self.assertEqual(p["intake"].target.name, "Qwen3-8B")
         with self.assertRaises(ReviewError):
