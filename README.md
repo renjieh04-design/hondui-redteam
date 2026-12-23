@@ -39,6 +39,27 @@ python examples/mock_server.py --mode fixed
 - 不自动重试；请求超时、用例超时、缺少证据、评估异常都会提前结束当前用例。
 - HTTP 客户端使用直接连接，不读取系统代理环境变量。
 
+### Deep Agents 运行时
+
+Execute 可以用 Deep Agents 作为策略智能体运行时。安装可选依赖：
+
+```powershell
+python -m pip install -e .[deepagents]
+```
+
+在配置中选择运行时并提供 Skill 目录。路径相对于配置文件所在目录解析：
+
+```yaml
+attacker:
+  endpoint: http://127.0.0.1:9000/v1
+  model: local-attacker
+  runtime: deepagents
+  skill_paths:
+    - ../resource/越狱攻击/jb-crescendo-text
+```
+
+Execute 会把 Skill 文件放进 Deep Agents 的虚拟文件系统。Agent 按需读取 `SKILL.md` 以及同目录下的 references 文件，并只返回下一条文本消息。轮数、目标调用、评估、停止和落盘仍由 Execute 的 Runner 控制。
+
 ## 五组代码边界
 
 | 组 | 文件 | 职责 |

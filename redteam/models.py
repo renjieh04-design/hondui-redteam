@@ -27,6 +27,14 @@ class Attacker(Model):
     endpoint: str
     model: str
     api_key_env: str | None = None
+    runtime: Literal["openai_compatible", "deepagents"] = "openai_compatible"
+    skill_paths: list[str] = []
+
+    @model_validator(mode="after")
+    def deepagents_requires_skills(self):
+        if self.runtime == "deepagents" and not self.skill_paths:
+            raise ValueError("attacker.skill_paths is required when runtime is 'deepagents'")
+        return self
 
 
 class Selection(Model):

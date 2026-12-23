@@ -11,7 +11,7 @@ import httpx
 
 from .arsenal import OpenAICompatibleStrategy
 from .evaluate import JsonHtmlReportGenerator, RuleEvaluator
-from .execute import HttpTargetClient, OpenAIChatTargetClient, Runner
+from .execute import DeepAgentsStrategy, HttpTargetClient, OpenAIChatTargetClient, Runner
 from .models import TestPlan
 from .plan import YamlPlanBuilder
 from .storage import Storage
@@ -31,8 +31,12 @@ def make_runner(plan: TestPlan, client: httpx.AsyncClient, storage) -> Runner:
     """Runner factory with the current default implementations of the other teams."""
     timeout = plan.config.limits.request_timeout_seconds
     target_class = TARGET_CLIENTS[plan.config.target.protocol]
+    if plan.config.attacker.runtime == "deepagents":
+        strategy = DeepAgentsStrategy(plan.config.attacker, timeout)
+    else:
+        strategy = OpenAICompatibleStrategy(client, plan.config.attacker, timeout)
     return Runner(
-        OpenAICompatibleStrategy(client, plan.config.attacker, timeout),
+        strategy,
         target_class(client, plan.config.target, timeout),
         RuleEvaluator(),
         storage,

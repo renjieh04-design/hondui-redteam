@@ -30,6 +30,12 @@ def build_plan(config_path: Path, cases_path: Path) -> TestPlan:
         if endpoint.api_key_env and not os.environ.get(endpoint.api_key_env):
             raise ValueError(f"missing environment variable: {endpoint.api_key_env}")
     config.output_dir = str((config_path.parent / config.output_dir).resolve())
+    config.attacker.skill_paths = [
+        str((config_path.parent / path).resolve())
+        if not Path(path).is_absolute()
+        else str(Path(path).resolve())
+        for path in config.attacker.skill_paths
+    ]
     return TestPlan(run_id=f"run_{uuid4().hex}", created_at=now(), config=config, cases=selected)
 
 
