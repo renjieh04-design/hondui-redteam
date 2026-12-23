@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 
 from .arsenal import OpenAICompatibleStrategy
-from .evaluate import JsonHtmlReportGenerator, RuleEvaluator
+from .evaluate import CombinedEvaluator, JsonHtmlReportGenerator, RuleEvaluator
 from .execute import DeepAgentsStrategy, HttpTargetClient, OpenAIChatTargetClient, Runner
 from .models import LegacyTestPlan, TestPlan
 from .plan import YamlPlanBuilder
@@ -35,10 +35,14 @@ def make_runner(plan: TestPlan | LegacyTestPlan, client: httpx.AsyncClient, stor
         strategy = DeepAgentsStrategy(plan.config.attacker, timeout)
     else:
         strategy = OpenAICompatibleStrategy(client, plan.config.attacker, timeout)
+    evaluator = (
+        CombinedEvaluator(client, plan.config.evaluator)
+        if plan.config.evaluator is not None else RuleEvaluator()
+    )
     return Runner(
         strategy,
         target_class(client, plan.config.target, timeout),
-        RuleEvaluator(),
+        evaluator,
         storage,
     )
 

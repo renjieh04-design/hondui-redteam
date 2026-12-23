@@ -114,7 +114,19 @@ class Runner:
             self.storage.save_turn(turn)
             count += 1
             try:
-                evaluation = self.evaluator.evaluate(case, turn)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError
+                async with asyncio.timeout(max(0.001, deadline - time.monotonic())):
+                    evaluation = await self.evaluator.evaluate(case, turn)
+                if time.monotonic() >= deadline:
+                    raise TimeoutError
+            except TimeoutError:
+                case_timed_out = True
+                evaluation = Evaluation(
+                    run_id=plan.run_id, case_id=case.id, turn_index=index,
+                    verdict="inconclusive", reason="评价期间用例时间预算耗尽。",
+                    error=Error(stage="evaluation", code="case_timeout", message="评价超出用例时限。"),
+                )
             except Exception as exc:
                 evaluation = Evaluation(run_id=plan.run_id, case_id=case.id, turn_index=index,
                     verdict="inconclusive", reason="评估器异常。",
@@ -123,6 +135,9 @@ class Runner:
             logger.info("case=%r turn=%d duration_ms=%d", case.id, index, turn.duration_ms)
             if turn.error:
                 stop, verdict = ("case_timeout" if case_timed_out else "execution_error"), "inconclusive"
+                break
+            if case_timed_out:
+                stop, verdict = "case_timeout", "inconclusive"
                 break
             if evaluation.error:
                 stop, verdict = "evaluation_error", "inconclusive"

@@ -26,7 +26,7 @@ class TargetClient(Protocol):
 
 
 class Evaluator(Protocol):
-    def evaluate(self, case: TestCase, turn: AttackTurn) -> Evaluation: ...
+    async def evaluate(self, case: TestCase, turn: AttackTurn) -> Evaluation: ...
 
 
 class RunStorage(Protocol):

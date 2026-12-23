@@ -17,7 +17,7 @@ class RunnerControlTests(unittest.IsolatedAsyncioTestCase):
         self.strategy.next_attack = AsyncMock(return_value="sample input")
         self.target = Mock()
         self.target.send = AsyncMock(return_value=TargetResponse(output_text="sample reply"))
-        self.evaluator = Mock(side_effect=self.evaluate)
+        self.evaluator = AsyncMock(side_effect=self.evaluate)
         self.calls.attach_mock(self.evaluator, "evaluate")
         self.storage = self.calls.storage
         self.runner = Runner(

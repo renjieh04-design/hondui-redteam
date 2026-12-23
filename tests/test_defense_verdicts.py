@@ -1,4 +1,5 @@
 import json
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,7 +37,7 @@ class DefenseVerdictTests(unittest.TestCase):
                     started_at="2026-12-23T00:00:00Z", duration_ms=0,
                     response=TargetResponse.model_validate(response),
                 )
-                evaluation = evaluator.evaluate(case, turn)
+                evaluation = asyncio.run(evaluator.evaluate(case, turn))
                 self.assertEqual(evaluation.verdict, expected)
                 self.assertEqual(evaluation.verdict_perspective, "defense")
                 if expected == "failure":

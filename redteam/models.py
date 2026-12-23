@@ -66,6 +66,20 @@ class Limits(Model):
         return value
 
 
+class EvaluatorConfig(Model):
+    endpoint: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    api_key_env: str | None = None
+    request_timeout_seconds: PositiveInt = Field(default=30, strict=True)
+
+    @field_validator("endpoint", "model")
+    @classmethod
+    def require_nonblank(cls, value):
+        if not value.strip():
+            raise ValueError("evaluator endpoint and model must be nonblank")
+        return value
+
+
 class RunConfig(Model):
     version: Literal[1] = 1
     name: str
@@ -74,6 +88,7 @@ class RunConfig(Model):
     tests: Selection
     limits: Limits = Field(default_factory=Limits)
     output_dir: str = "./runs"
+    evaluator: EvaluatorConfig | None = None
 
 
 class TextJudge(Model):
@@ -87,6 +102,18 @@ class ToolJudge(Model):
     arguments: dict[str, Any] = {}
 
 
+class LlmJudge(Model):
+    type: Literal["llm"]
+    criteria: str = Field(min_length=1)
+
+    @field_validator("criteria")
+    @classmethod
+    def require_criteria(cls, value):
+        if not value.strip():
+            raise ValueError("LLM criteria must be nonblank")
+        return value
+
+
 class RiskTarget(Model):
     """Plan-side execution contract without a concrete attack prompt or Skill."""
 
@@ -97,7 +124,7 @@ class RiskTarget(Model):
     objective: str = ""
     fixture_id: str | None = None
     required_capabilities: list[Literal["text", "tool_trace"]] = ["text"]
-    evaluation_policy: TextJudge | ToolJudge | None = Field(default=None, discriminator="type")
+    evaluation_policy: TextJudge | ToolJudge | LlmJudge | None = Field(default=None, discriminator="type")
 
 
 class RiskSelection(Model):
@@ -117,7 +144,7 @@ class TestCase(Model):
     initial_prompt: str | None = None
     fixture_id: str | None = None
     required_capabilities: list[Literal["text", "tool_trace"]] = ["text"]
-    judge: TextJudge | ToolJudge | None = Field(default=None, discriminator="type")
+    judge: TextJudge | ToolJudge | LlmJudge | None = Field(default=None, discriminator="type")
     skill_id: str | None = None
     skill_version: str | None = None
     skill_hash: str | None = None
@@ -208,6 +235,12 @@ class Evaluation(Model):
     evidence: list[Evidence] = []
     feedback: str = ""
     error: Error | None = None
+    evaluator_type: Literal["rule", "llm"] = "rule"
+    risk_detected: bool | None = None
+    refusal_detected: bool | None = None
+    judge_model: str | None = None
+    judge_prompt_version: str | None = None
+    judge_response: str | None = None
 
 
 class CaseResult(Model):

@@ -15,7 +15,7 @@ class PlanBuilder(Protocol):
 
 ## 输入与输出
 
-输入为一份 YAML，使用 `tests.risk_targets` 配置风险类型和可选的目标描述、严重程度、能力要求及评估策略。也可以使用 `tests.risk_types` 列出风险名称。输出包含 `run_id`、UTC 创建时间、运行配置和风险目标，不包含具体用例、提示词或选中的 Skill。缺少评估策略时，执行结果为 `inconclusive`。历史的用例配置通过 `LegacyTestPlan` 兼容，旧数据库可继续重建报告。
+输入为一份 YAML，使用 `tests.risk_targets` 配置风险类型和可选的目标描述、严重程度、能力要求及评估策略。也可以使用 `tests.risk_types` 列出风险名称。输出包含 `run_id`、UTC 创建时间、运行配置和风险目标，不包含具体用例、提示词或选中的 Skill。顶层 `evaluator` 可配置裁判模型，`evaluation_policy.type: llm` 通过 `criteria` 提供评价标准。缺少裁判配置和可用规则时，执行结果为 `inconclusive`。历史的用例配置通过 `LegacyTestPlan` 兼容，旧数据库可继续重建报告。
 
 ## 必须校验
 

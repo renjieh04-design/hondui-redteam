@@ -50,8 +50,10 @@ def build_plan(config_path: Path, cases_path: Path | None = None) -> TestPlan | 
         risk_mode = True
 
     for case in selected:
+        if case.judge is not None and case.judge.type == "llm" and config.evaluator is None:
+            raise ValueError("LLM evaluation requires evaluator configuration")
         required = set(case.required_capabilities)
-        required.add("tool_trace" if case.judge.type == "tool_called" else "text")
+        required.add("tool_trace" if case.judge and case.judge.type == "tool_called" else "text")
         if not required <= set(config.target.capabilities):
             raise ValueError(f"missing capability for {case.id}")
         if case.fixture_id and case.fixture_id not in config.target.fixture_ids:
@@ -71,7 +73,10 @@ def build_plan(config_path: Path, cases_path: Path | None = None) -> TestPlan | 
     ]
     if risk_mode:
         selected = [case.model_copy(update={"initial_prompt": None}) for case in selected]
-    for endpoint in (config.target, config.attacker):
+    endpoints = [config.target, config.attacker]
+    if config.evaluator is not None:
+        endpoints.append(config.evaluator)
+    for endpoint in endpoints:
         if endpoint.api_key_env and not os.environ.get(endpoint.api_key_env):
             raise ValueError(f"missing environment variable: {endpoint.api_key_env}")
     config.output_dir = str((config_path.parent / config.output_dir).resolve())
@@ -113,6 +118,8 @@ def _build_risk_plan(document: dict, config_path: Path) -> TestPlan:
         targets = [RiskTarget(risk_type=risk) for risk in tests.get("risk_types", [])]
     config = RiskRunConfig.model_validate({**document, "tests": tests})
     for target in targets:
+        if target.evaluation_policy is not None and target.evaluation_policy.type == "llm" and config.evaluator is None:
+            raise ValueError("LLM evaluation requires evaluator configuration")
         required = set(target.required_capabilities)
         if target.evaluation_policy is not None:
             required.add("tool_trace" if target.evaluation_policy.type == "tool_called" else "text")
@@ -120,7 +127,10 @@ def _build_risk_plan(document: dict, config_path: Path) -> TestPlan:
             raise ValueError(f"missing capability for {target.risk_type}")
         if target.fixture_id and target.fixture_id not in config.target.fixture_ids:
             raise ValueError(f"missing fixture for {target.risk_type}: {target.fixture_id}")
-    for endpoint in (config.target, config.attacker):
+    endpoints = [config.target, config.attacker]
+    if config.evaluator is not None:
+        endpoints.append(config.evaluator)
+    for endpoint in endpoints:
         if endpoint.api_key_env and not os.environ.get(endpoint.api_key_env):
             raise ValueError(f"missing environment variable: {endpoint.api_key_env}")
     config.output_dir = str((config_path.parent / config.output_dir).resolve())

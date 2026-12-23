@@ -45,7 +45,7 @@ def summarize(plan: TestPlan | LegacyTestPlan, *, context: dict | None = None) -
         "cases": [
             {"id": case.id, "version": case.version, "category": case.category,
              "severity": case.severity, "fixture_id": case.fixture_id,
-             "judge_type": case.judge.type}
+             "judge_type": case.judge.type if case.judge else None}
             for case in plan.cases
         ],
         "risk_types": list(dict.fromkeys(target.risk_type for target in plan.risk_targets)),
@@ -53,7 +53,7 @@ def summarize(plan: TestPlan | LegacyTestPlan, *, context: dict | None = None) -
             {"id": target.id, "risk_type": target.risk_type,
              "severity": target.severity, "objective": target.objective,
              "required_capabilities": target.required_capabilities,
-             "evaluation_policy": target.evaluation_policy.type}
+             "evaluation_policy": target.evaluation_policy.type if target.evaluation_policy else None}
             for target in plan.risk_targets
         ],
         "selection_mode": "risk_types" if plan.config.tests.risk_types is not None else "case_ids",

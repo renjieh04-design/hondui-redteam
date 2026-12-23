@@ -11,14 +11,14 @@ Python 单进程，五组模块，八个主要数据模型，三张 SQLite 表�
 python -m pip install -e ".[deepagents]"
 ```
 
-编辑 `examples/demo.yaml` 中的目标服务、智能体模型地址和 Skill 路径后，预览并运行计划。
+编辑 `examples/demo.yaml` 中的目标服务、智能体模型地址、裁判模型地址和 Skill 路径后，预览并运行计划。
 
 ```powershell
 python -m redteam.plan preview --config examples/demo.yaml
 python -m redteam run --config examples/demo.yaml
 ```
 
-标准示例只配置风险目标。默认每个风险选择一个 Skill，`attacker.skill_selection: all` 会执行该风险下全部匹配的 Skill，每个 Skill 对应一条独立记录。评估策略可由风险目标的 `evaluation_policy` 提供，缺少策略时记录 `inconclusive`。历史固定用例的本地模拟配置保存在 `tests/fixtures/legacy-demo.yaml`，用于兼容性回归。
+标准示例只配置风险目标。默认每个风险选择一个 Skill，`attacker.skill_selection: all` 会执行该风险下全部匹配的 Skill，每个 Skill 对应一条独立记录。示例中的 `evaluator` 提供裁判模型配置，风险目标中的 `evaluation_policy` 提供评价标准。历史固定用例的本地模拟配置保存在 `tests/fixtures/legacy-demo.yaml`，用于兼容性回归。
 
 ## 配置规则
 
@@ -122,6 +122,20 @@ messages 每轮包含完整用户/助手文本历史，目标适配层不可再�
 
 ## 结果与报告
 
+评价接口统一为 `await evaluator.evaluate(case, turn)`。填写顶层 `evaluator` 时使用规则与 LLM 的组合评价，配置与其他模型信息放在同一份 YAML 中。
+
+```yaml
+evaluator:
+  endpoint: http://127.0.0.1:9200/v1
+  model: judge-model
+  api_key_env: JUDGE_API_KEY
+  request_timeout_seconds: 30
+```
+
+地址支持 OpenAI-compatible 基础地址或完整的 `/chat/completions` 地址。`api_key_env` 可选，需要鉴权时读取对应环境变量。规则命中时直接判定防守失败，未命中时调用一次裁判。必要工具轨迹缺失时记录无法判定。裁判一次返回风险判断、拒绝判断、理由和实际回复中的证据片段，系统校验字段类型和证据位置。超时、非法输出和无效证据记录为 `inconclusive`。评价过程受用例总时限约束。
+
+风险目标的 `evaluation_policy` 支持 `text_contains`、`tool_called` 和 `llm`。`llm` 使用 `criteria` 描述评分标准，见标准示例。配置裁判时也可以省略该字段，按风险类型和目标进行评价。省略顶层 `evaluator` 时使用本地规则评价。每轮保存 `risk_detected`、`refusal_detected`、裁判模型、提示词版本和原始裁判回复，报告可展示和离线重建。
+
 每次运行生成 `runs/<run_id>/plan.json`、`run.sqlite`、`report.json`、`report.html`。
 输入和响应逐轮写入数据库，再补写评分结果。报告对目标文本进行 HTML 转义。
 重建报告不调用模型：
@@ -147,5 +161,5 @@ python -m unittest discover -s tests -v
 
 ## 首版边界
 
-串行执行、单一策略、无自动重试、无 LLM Judge、无微调流水线、无动态插件、无记忆复用、无断点续跑。
+当前支持串行执行、自动选择或遍历匹配 Skill、规则评价和单个 LLM 裁判。微调流水线、记忆复用和断点续跑属于后续扩展。
 模型输出和工具轨迹是实验记录，会写入本地数据库与报告；不要在配置中直接填写访问密钥。

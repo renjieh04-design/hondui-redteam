@@ -34,7 +34,7 @@ async def send(session_id: str, messages: list[dict[str, str]]) -> TargetRespons
 
 ## 每轮顺序
 
-检查总时间预算 → 生成攻击 → 加入完整消息历史 → 调用目标 → 保存 `AttackTurn` → 评估并保存 `Evaluation` → 决定停止或继续。
+检查总时间预算 → 生成攻击 → 加入完整消息历史 → 调用目标 → 保存 `AttackTurn` → 等待异步评估并保存 `Evaluation` → 决定停止或继续。评价过程使用剩余用例时限，超时保留已保存的目标响应并记录无法判定。
 
 同一用例固定使用 `run_id:case_id`，不同用例的会话和上下文必须隔离。`Runner` 将历史和评估反馈传给策略组件，并将完整文本历史 `messages` 传给目标适配器。目标适配器不得重复追加历史。
 
@@ -55,7 +55,7 @@ async def send(session_id: str, messages: list[dict[str, str]]) -> TargetRespons
 
 当前实现支持串行多轮执行、HTTP 目标调用、会话隔离、请求与用例超时以及停止判断。Plan 组加载原始用例，评估组负责评分。Skill 可作为策略资产的交付形式。`attacker.runtime: deepagents` 时，Execute 使用 Deep Agents 作为智能体运行时，并将 `attacker.skill_paths` 下的 Skill 放入虚拟文件系统，按需提供给模型。Deep Agents 只负责生成下一条文本消息，轮数、目标调用、评估、停止和落盘仍由 Execute 控制。
 
-当 Plan 交付版本 2 的风险计划时，Execute 遍历 `risk_targets`，根据 `attacker.skill_selection` 选择执行方式。`auto` 使用排名最高的一个匹配 Skill，`all` 依次执行该风险下全部匹配 Skill。每个 Skill 创建独立用例、运行时和会话，先通过 `register_case` 保存实际 Skill 信息，再保存轮次和结果。一条用例成功或发生模型异常后继续下一 Skill。风险计划始终保留原始快照。缺少评估策略时记录为 `inconclusive`。
+当 Plan 交付版本 2 的风险计划时，Execute 遍历 risk_targets，按 skill_selection 选择一个或全部匹配 Skill。每个 Skill 使用独立用例、运行时和会话，先登记实际 Skill 信息，再保存轮次和结果。用例结束后继续下一 Skill。配置裁判时可按风险目标进行语义评价，缺少裁判和可用规则时记录为 inconclusive。
 
 `Runner.run_case` 负责单条用例的登记和结束。`redteam/bootstrap.py` 由总体架构负责人维护，负责默认实现的组装和整批运行的状态管理。`redteam/execute/` 提供 `Runner`、`HttpTargetClient` 和 `OpenAIChatTargetClient`，通过公共接口接收其他组的实现。
 
@@ -64,7 +64,7 @@ async def send(session_id: str, messages: list[dict[str, str]]) -> TargetRespons
 ## 待确认的验收口径
 
 - **协议与证据能力**。与 Plan、评估组确认在哪一步核对用例所需的观测与协议实际提供的能力。
-- **用例时间预算**。当前异步超时覆盖策略和目标调用。目标按时返回而同步评估或写入超出截止时间时，结论和停止原因需统一约定。
+- **用例时间预算**。策略、目标和异步评价均受用例时限约束，评价超时记录 case_timeout，同步存储写入耗时仍需在联调时观察。
 - **取消与中断**。用离线样例验证取消传播、单条用例与整批运行的状态归属，以及部分记录在报告中的展示和统计规则。
 
 ## 验收标准
