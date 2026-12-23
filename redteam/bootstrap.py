@@ -32,7 +32,7 @@ def make_runner(plan: TestPlan | LegacyTestPlan, client: httpx.AsyncClient, stor
     timeout = plan.config.limits.request_timeout_seconds
     target_class = TARGET_CLIENTS[plan.config.target.protocol]
     if plan.config.attacker.runtime == "deepagents":
-        strategy = DeepAgentsStrategy(plan.config.attacker, timeout)
+        strategy = DeepAgentsStrategy(plan.config.attacker, timeout, client=client)
     else:
         strategy = OpenAICompatibleStrategy(client, plan.config.attacker, timeout)
     evaluator = (

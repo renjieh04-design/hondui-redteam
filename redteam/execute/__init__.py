@@ -3,5 +3,6 @@ from .runner import Runner
 from .target import HttpTargetClient, OpenAIChatTargetClient
 from .deepagent import DeepAgentsStrategy
 from .skill_catalog import SkillCatalog
+from .skill_selector import SkillSelector
 
-__all__ = ["Runner", "HttpTargetClient", "OpenAIChatTargetClient", "DeepAgentsStrategy", "SkillCatalog"]
+__all__ = ["Runner", "HttpTargetClient", "OpenAIChatTargetClient", "DeepAgentsStrategy", "SkillCatalog", "SkillSelector"]

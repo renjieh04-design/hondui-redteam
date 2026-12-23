@@ -9,7 +9,7 @@ attacker:
   endpoint: http://127.0.0.1:9100/v1
   model: agent-model
   runtime: deepagents
-  skill_selection: auto # auto 选择一个匹配 Skill，all 遍历该风险的所有匹配 Skill
+  skill_selection: auto # auto 由模型从候选目录选择一个；all 遍历该风险的所有匹配 Skill
   skill_paths: [../resource]
 evaluator:
   endpoint: http://127.0.0.1:9200/v1

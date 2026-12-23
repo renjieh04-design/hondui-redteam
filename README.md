@@ -54,7 +54,11 @@ attacker:
 
 Execute 会把 Skill 文件放进 Deep Agents 的虚拟文件系统。Agent 按需读取 `SKILL.md` 以及同目录下的 references 文件，并只返回下一条文本消息。轮数、目标调用、评估、停止和落盘仍由 Execute 的 Runner 控制。
 
-`skill_selection` 支持 `auto` 和 `all`，默认 `auto`。`auto` 按现有匹配规则选择排名最高的一个 Skill。`all` 在每个风险下依次执行所有匹配 Skill，包含重叠路径的同一文件只执行一次。每个 Skill 的会话、轮数上限和用例时限独立，某个 Skill 达到目标或发生模型异常后继续执行其余 Skill。具体 Skill 的 ID、版本和哈希会保存到用例快照与结果中。全量模式适用于版本 2 的风险计划及 Deep Agents 运行时。
+`skill_selection` 支持 `auto` 和 `all`，默认 `auto`。`auto` 先按风险匹配规则提供候选目录，再调用 `attacker` 配置的模型选择一个 Skill。选择请求只包含风险类型、测试目标和候选的 ID、简介（最多 800 字符）、风险标签及攻击分类，不发送 Skill 正文、文件路径或评分规则。模型返回 `skill_id` 和简短 `reason`，程序校验格式及 ID 是否属于候选集合，然后才加载所选 Skill 的正文和参考文件。同一用例的后续轮次保持该 Skill，不再重复选择。即使只有一个候选也执行模型选择。
+
+选择模型使用现有 `attacker.endpoint`、`model`、`api_key_env` 和 `limits.request_timeout_seconds`，接口需支持 JSON 对象输出。每个风险额外调用一次选择模型，该调用发生在创建用例之前，不占用目标测试轮次及用例时限。无匹配、重复候选 ID、非法返回、超时或服务错误会使本批运行标记为 `error` 并抛出异常，不会回退到排名第一项。
+
+`all` 无需模型选择，在每个风险下依次执行所有匹配 Skill，包含重叠路径的同一文件只执行一次。每个 Skill 的会话、轮数上限和用例时限独立，某个 Skill 达到目标或发生模型异常后继续执行其余 Skill。具体 Skill 的 ID、版本和哈希会保存到用例快照与结果中。全量模式适用于版本 2 的风险计划及 Deep Agents 运行时。
 
 如果希望 Plan 只交付风险范围，可以这样配置：
 

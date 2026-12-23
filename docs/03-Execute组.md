@@ -57,6 +57,8 @@ async def send(session_id: str, messages: list[dict[str, str]]) -> TargetRespons
 
 当 Plan 交付版本 2 的风险计划时，Execute 遍历 risk_targets，按 skill_selection 选择一个或全部匹配 Skill。每个 Skill 使用独立用例、运行时和会话，先登记实际 Skill 信息，再保存轮次和结果。用例结束后继续下一 Skill。配置裁判时可按风险目标进行语义评价，缺少裁判和可用规则时记录为 inconclusive。
 
+`auto` 的交接顺序为：`SkillCatalog.matching` 按风险筛选候选 → `SkillSelector.select` 将候选元数据与目标交给攻击模型 → 校验结构化返回的 `skill_id` 和 `reason`，确认 ID 在候选集合中 → 创建用例 → Deep Agents 加载选定 Skill 并开始多轮测试。选择阶段只传 ID、简介（最多 800 字符）、风险标签和攻击分类，不传正文、路径、历史或评价规则；选择与执行使用相同模型配置、不同上下文。每个风险选择一次，`all` 跳过模型选择。选择发生在用例创建前，受请求超时约束，不占目标轮次和用例时限；选择失败使整批运行标记为 error 并抛出异常，不自动重试或替换候选。
+
 `Runner.run_case` 负责单条用例的登记和结束。`redteam/bootstrap.py` 由总体架构负责人维护，负责默认实现的组装和整批运行的状态管理。`redteam/execute/` 提供 `Runner`、`HttpTargetClient` 和 `OpenAIChatTargetClient`，通过公共接口接收其他组的实现。
 
 总体入口 `bootstrap.make_runner` 按 `target.protocol` 选择适配器。`custom_http` 支持项目自定义 HTTP 协议以及可选工具轨迹。`openai_chat` 使用 OpenAI Python SDK 处理非流式文本，关闭 SDK 自动重试，并用 Pydantic 校验响应。该协议下工具轨迹为 `null`，表示无法观测。`tool_calls: []` 表示确认无调用。

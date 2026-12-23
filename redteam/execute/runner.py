@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import logging
 import time
 from uuid import uuid4
@@ -32,7 +33,10 @@ class Runner:
 
     async def run_risk(self, plan, risk):
         select_skills = getattr(self.strategy, "skills_for_risk", None)
+        logger.info("risk=%r phase=skill_selection", risk.risk_type)
         skills = select_skills(risk) if select_skills else [None]
+        if inspect.isawaitable(skills):
+            skills = await skills
         results = []
         for skill in skills:
             case = TestCase(

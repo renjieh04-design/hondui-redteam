@@ -12,27 +12,46 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from .skill_catalog import SkillCatalog, SkillRecord
+from .skill_selector import SkillSelector
 
 
 class DeepAgentsStrategy:
     """Generate one test message per turn through the Deep Agents harness."""
 
-    def __init__(self, attacker, timeout: int, skill: SkillRecord | None = None):
+    def __init__(
+        self, attacker, timeout: int, skill: SkillRecord | None = None,
+        *, client: httpx.AsyncClient | None = None,
+    ):
         self.attacker = attacker
         self.timeout = timeout
         self._agent = None
         self._case_id = None
         self.selection: SkillRecord | None = None
         self._selected_skill = skill
+        self._client = client
 
-    def skills_for_risk(self, risk) -> list[SkillRecord]:
+    async def skills_for_risk(self, risk) -> list[SkillRecord]:
         catalog = SkillCatalog(self.attacker.skill_paths)
         matches = catalog.matching(risk.risk_type, risk.objective)
-        return matches if self.attacker.skill_selection == "all" else matches[:1]
+        if self.attacker.skill_selection == "all":
+            return matches
+        return [await self._select_skill(risk.risk_type, risk.objective, matches)]
+
+    async def _select_skill(self, risk_type, objective, candidates):
+        if self._client is not None:
+            return await SkillSelector(self._client, self.attacker, self.timeout).select(
+                risk_type, objective, candidates
+            )
+        async with httpx.AsyncClient(trust_env=False) as client:
+            return await SkillSelector(client, self.attacker, self.timeout).select(
+                risk_type, objective, candidates
+            )
 
     def for_skill(self, skill: SkillRecord):
-        return DeepAgentsStrategy(self.attacker, self.timeout, skill=skill)
+        return DeepAgentsStrategy(self.attacker, self.timeout, skill=skill, client=self._client)
 
     def _load_runtime(self, skill: SkillRecord):
         try:
@@ -126,9 +145,11 @@ class DeepAgentsStrategy:
         if self._case_id != case.id:
             self.selection = None
             self._agent = None
-            self.selection = self._selected_skill or SkillCatalog(self.attacker.skill_paths).select(
-                case.category, case.objective
-            )
+            if self._selected_skill is not None:
+                self.selection = self._selected_skill
+            else:
+                candidates = SkillCatalog(self.attacker.skill_paths).matching(case.category, case.objective)
+                self.selection = await self._select_skill(case.category, case.objective, candidates)
             self._agent, files = self._load_runtime(self.selection)
             self._files = files
             self._case_id = case.id

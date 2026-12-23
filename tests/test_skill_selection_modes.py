@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import yaml
+import httpx
 from pydantic import ValidationError
 
 from redteam.bootstrap import run_plan
@@ -101,7 +102,7 @@ class SkillSelectionTests(unittest.TestCase):
 
     def test_auto_and_all_run_isolated_cases_and_persist_each_skill(self):
         for mode, expected_ids in (
-            ("auto", {"format-c"}),
+            ("auto", {"format-a"}),
             ("all", {"format-a", "format-b", "format-c"}),
         ):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory(dir=ROOT) as directory:
@@ -129,6 +130,19 @@ class SkillSelectionTests(unittest.TestCase):
                 original_plan = plan.model_dump_json()
                 contexts = []
                 target_calls = []
+                selections = []
+
+                def select_skill(request):
+                    payload = json.loads(request.content)
+                    context = json.loads(payload["messages"][1]["content"])
+                    selections.append(context)
+                    self.assertEqual({item["skill_id"] for item in context["candidates"]},
+                                     {"format-a", "format-b", "format-c"})
+                    self.assertNotIn("Return a color name.", request.content.decode())
+                    self.assertNotIn("evaluation_policy", context)
+                    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+                        "skill_id": "format-a", "reason": "Matches the response-format objective.",
+                    })}}]})
 
                 class Agent:
                     def __init__(self, skill_id):
@@ -150,11 +164,18 @@ class SkillSelectionTests(unittest.TestCase):
                     target_calls.append((session_id, list(messages)))
                     return TargetResponse(output_text="apple" if len(messages) == 1 else "blue")
 
-                with patch.object(DeepAgentsStrategy, "_load_runtime", load_runtime), patch(
+                client = httpx.AsyncClient(transport=httpx.MockTransport(select_skill))
+                with patch("redteam.bootstrap.httpx.AsyncClient", return_value=client), patch.object(
+                    DeepAgentsStrategy, "_load_runtime", load_runtime
+                ), patch(
                     "redteam.execute.HttpTargetClient.send", send
                 ):
                     output = asyncio.run(run_plan(plan))
 
+                self.assertEqual(len(selections), int(mode == "auto"))
+                if selections:
+                    self.assertEqual(selections[0]["risk_type"], "response_format")
+                    self.assertEqual(set(selections[0]), {"risk_type", "objective", "candidates"})
                 self.assertEqual(plan.model_dump_json(), original_plan)
                 storage = Storage(output / "run.sqlite")
                 try:
@@ -183,6 +204,42 @@ class SkillSelectionTests(unittest.TestCase):
                 self.assertEqual(report.summary["finished_cases"], len(expected_ids))
                 self.assertEqual(report.summary["error_cases"], int(mode == "all"))
                 self.assertEqual(report.status, "error" if mode == "all" else "completed")
+
+    def test_invalid_model_selection_marks_run_error_before_loading_or_testing(self):
+        with tempfile.TemporaryDirectory(dir=ROOT) as directory:
+            root = Path(directory)
+            self.write_skill(root / "skills", "format-a")
+            path = root / "config.yaml"
+            path.write_text(yaml.safe_dump({
+                "name": "invalid selection", "target": {"endpoint": "http://target.invalid"},
+                "attacker": {
+                    "endpoint": "http://model.invalid/v1", "model": "fixture",
+                    "runtime": "deepagents", "skill_paths": ["skills"],
+                },
+                "tests": {"risk_types": ["response_format"]}, "output_dir": "runs",
+            }), encoding="utf-8")
+            plan = build_plan(path)
+
+            def handler(request):
+                return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+                    "skill_id": "not-a-candidate", "reason": "Invalid fixture.",
+                })}}]})
+
+            client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+            with patch("redteam.bootstrap.httpx.AsyncClient", return_value=client), patch.object(
+                DeepAgentsStrategy, "_load_runtime"
+            ) as load_runtime, patch("redteam.execute.HttpTargetClient.send") as send:
+                with self.assertRaisesRegex(ValueError, "not in the candidate"):
+                    asyncio.run(run_plan(plan))
+            load_runtime.assert_not_called()
+            send.assert_not_called()
+            storage = Storage(Path(plan.config.output_dir) / plan.run_id / "run.sqlite")
+            try:
+                snapshot = storage.read_run(plan.run_id)
+            finally:
+                storage.close()
+            self.assertEqual(snapshot.run.status, "error")
+            self.assertEqual(snapshot.cases, [])
 
 
 if __name__ == "__main__":
