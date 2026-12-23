@@ -2,7 +2,7 @@
 
 ## 目标与接口
 
-Plan 将用户配置和武器库用例转换成确定、完整、可保存的 `TestPlan`。Execute 接到计划后不再读取原始 YAML 或用例库。
+Plan 将用户配置转换成可保存的风险计划 `TestPlan`。`schema_version: 2` 的计划只包含运行标识、目标系统、运行时配置、限制和 `risk_targets`，具体用例由 Execute 在执行时创建。
 
 当前仅实现了支撑 Demo v1 的最简单版本。本文说明当前状态和必须保持的外部契约，不规定 Plan 组后续内部如何设计。Plan 组可自行重构、拆分和优化，只要输出及行为语义保持兼容。
 
@@ -15,7 +15,7 @@ class PlanBuilder(Protocol):
 
 ## 输入与输出
 
-输入包括一份用户 YAML 和配置引用的环境变量。风险定义通过 `tests.cases` 内嵌在同一份 YAML 中。输出必须包含系统生成的 `run_id`、UTC 创建时间、补齐默认值的 `RunConfig`，以及按配置顺序展开的风险目标。使用 `tests.risk_types` 时，Plan 只交付风险类型、目标、能力要求、限制和评估策略，具体 Skill 与提示词由 Execute 选择和生成。兼容旧配置的外部 `--cases` 参数仍然可用，`tests.case_ids` 仍会保留首轮提示词。只保存密钥环境变量名，不保存密钥值。
+输入为一份 YAML，使用 `tests.risk_targets` 配置风险类型和可选的目标描述、严重程度、能力要求及评估策略。也可以使用 `tests.risk_types` 列出风险名称。输出包含 `run_id`、UTC 创建时间、运行配置和风险目标，不包含具体用例、提示词或选中的 Skill。缺少评估策略时，执行结果为 `inconclusive`。历史的用例配置通过 `LegacyTestPlan` 兼容，旧数据库可继续重建报告。
 
 ## 必须校验
 
@@ -62,7 +62,7 @@ python -m redteam.plan confirm --config examples/demo.yaml --revision <预览中
 | --- | --- | --- |
 | 测试人员 | 目标配置、选中用例、限制和确认人 | 可核对的摘要、内容版本、确认回执 |
 | 武器库组 | 有序选择所引用的用例定义及版本、评分规则、所需能力和 fixture | 缺失引用或环境条件的校验结果 |
-| Execute、存储组 | 继续使用现有公共契约 | `TestPlan` 含本次运行标识、配置和风险目标快照。`risk_types` 模式下用例槽位不包含首轮提示词，由 Execute 选择 Skill 并生成 |
+| Execute、存储组 | 风险计划 | `TestPlan` 只含运行标识、配置和风险目标，Execute 创建具体用例并登记到存储 |
 
 若后续要求执行前强制确认，需由 Plan、Execute、存储及总体架构负责人共同评审版本引用的传递和持久化。验收场景是执行方收到修改后的计划时能识别旧确认，同时可以按运行编号查回实际确认的版本。
 
@@ -81,6 +81,8 @@ python -m redteam.plan status --task-id $task.task_id
 ```
 
 `request_budget` 是目标请求次数的上限。预览用「选中用例数 × 每条最多轮数」估算，预算不足时退回。可选的 `expected_cases` 用于复核选择数量。优先级取 `high`、`normal` 或 `low`，默认 `normal`。开启 `use_survey` 后可导入已有的资料。重复建议按 ID 合并，按最高优先级排序，分别标明缺失的依据及画像引用。
+
+`skill_selection: all` 的实际用例数由 Execute 匹配 Skill 后确定。Plan 的 `planned_case_count` 和 `max_planned_requests` 在数量未知时为 `null`，回执台账可接收实际完成数量。填写 `expected_cases` 时按声明的数量估算，并在完成回执中核对该数量。
 
 `register` 对当前确认版本登记一个本地任务号。将执行方或评估方提供的回执保存为 YAML 或 JSON，然后通过 `python -m redteam.plan record --receipt receipt.yaml` 导入。登记、导入和查询命令均可用 `--ledger` 指定同一文件，默认路径为 `runs/plan-workflow.sqlite`。此流程使用人工登记和回执导入，保存任务号、版本、计数和报告引用。
 

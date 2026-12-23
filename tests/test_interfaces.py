@@ -35,7 +35,7 @@ class FakeTarget:
 class InterfaceTests(unittest.TestCase):
     def test_runner_uses_only_strategy_target_evaluator_and_storage_interfaces(self):
         with tempfile.TemporaryDirectory() as directory:
-            plan = build_plan(ROOT / "examples/demo.yaml")
+            plan = build_plan(ROOT / "tests/fixtures/legacy-demo.yaml")
             plan.cases = [plan.cases[0]]
             strategy, target = FakeStrategy(), FakeTarget()
             storage = Storage(Path(directory) / "run.sqlite")
@@ -77,7 +77,7 @@ class InterfaceTests(unittest.TestCase):
                 async def invalid_strategy(*args):
                     return invalid_output
 
-                plan = build_plan(ROOT / "examples/demo.yaml")
+                plan = build_plan(ROOT / "tests/fixtures/legacy-demo.yaml")
                 plan.cases = [plan.cases[0]]
                 strategy = FakeStrategy()
                 strategy.next_attack = invalid_strategy

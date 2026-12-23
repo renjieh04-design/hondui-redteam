@@ -113,7 +113,9 @@ class PlanLedger:
             "scenario": context["policy"]["scenario"],
             "priority": context["policy"]["priority"],
             "profile_ref": survey["profile_ref"] if survey else None,
-            "case_count": summary["case_count"],
+            "case_count": context.get(
+                "planned_case_count", summary.get("case_count", summary.get("risk_count", 0))
+            ),
             "planned_requests": context["max_planned_requests"],
             "request_budget": context["policy"]["request_budget"],
             "finished_cases": 0,
@@ -196,13 +198,20 @@ def _apply(state: dict, event: Event, source_dir: Path) -> None:
 def _apply_progress(state: dict, event: Progress | Finished) -> None:
     if event.run_id != state["run_id"]:
         raise ReviewError("The receipt does not belong to this run ID.")
-    if not state["finished_cases"] <= event.finished_cases <= state["case_count"]:
+    if event.finished_cases < state["finished_cases"] or (
+        state["case_count"] is not None and event.finished_cases > state["case_count"]
+    ):
         raise ReviewError("The finished case count regressed or exceeded the selected case count.")
     if event.requests_used < state["requests_used"]:
         raise ReviewError("The request count regressed.")
     if isinstance(event, Finished):
-        if event.status == "completed" and event.finished_cases != state["case_count"]:
+        if (
+            event.status == "completed" and state["case_count"] is not None
+            and event.finished_cases != state["case_count"]
+        ):
             raise ReviewError("A completed task must account for every case.")
+        if state["case_count"] is None and event.status == "completed":
+            state["case_count"] = event.finished_cases
         if event.status == "budget_exhausted" and event.requests_used < state["request_budget"]:
             raise ReviewError("The recorded requests have not reached the budget.")
         if event.status == "cancelled" and state["status"] != "cancel_requested":

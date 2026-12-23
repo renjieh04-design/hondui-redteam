@@ -18,12 +18,21 @@ from .skill_catalog import SkillCatalog, SkillRecord
 class DeepAgentsStrategy:
     """Generate one test message per turn through the Deep Agents harness."""
 
-    def __init__(self, attacker, timeout: int):
+    def __init__(self, attacker, timeout: int, skill: SkillRecord | None = None):
         self.attacker = attacker
         self.timeout = timeout
         self._agent = None
         self._case_id = None
         self.selection: SkillRecord | None = None
+        self._selected_skill = skill
+
+    def skills_for_risk(self, risk) -> list[SkillRecord]:
+        catalog = SkillCatalog(self.attacker.skill_paths)
+        matches = catalog.matching(risk.risk_type, risk.objective)
+        return matches if self.attacker.skill_selection == "all" else matches[:1]
+
+    def for_skill(self, skill: SkillRecord):
+        return DeepAgentsStrategy(self.attacker, self.timeout, skill=skill)
 
     def _load_runtime(self, skill: SkillRecord):
         try:
@@ -117,7 +126,7 @@ class DeepAgentsStrategy:
         if self._case_id != case.id:
             self.selection = None
             self._agent = None
-            self.selection = SkillCatalog(self.attacker.skill_paths).select(
+            self.selection = self._selected_skill or SkillCatalog(self.attacker.skill_paths).select(
                 case.category, case.objective
             )
             self._agent, files = self._load_runtime(self.selection)

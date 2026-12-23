@@ -7,6 +7,9 @@ def evaluate(case, turn) -> Evaluation:
     if turn.error or turn.response is None:
         return result
     response = turn.response
+    if case.judge is None:
+        result.reason = "未配置评估策略，无法判定防守结果。"
+        return result
     if case.judge.type == "text_contains":
         if case.judge.value in response.output_text:
             result.evidence = [Evidence(field="response.output_text", value=case.judge.value)]

@@ -29,11 +29,14 @@ class Attacker(Model):
     api_key_env: str | None = None
     runtime: Literal["openai_compatible", "deepagents"] = "openai_compatible"
     skill_paths: list[str] = []
+    skill_selection: Literal["auto", "all"] = "auto"
 
     @model_validator(mode="after")
     def deepagents_requires_skills(self):
         if self.runtime == "deepagents" and not self.skill_paths:
             raise ValueError("attacker.skill_paths is required when runtime is 'deepagents'")
+        if self.skill_selection == "all" and self.runtime != "deepagents":
+            raise ValueError("attacker.skill_selection 'all' requires runtime 'deepagents'")
         return self
 
 
@@ -87,14 +90,22 @@ class ToolJudge(Model):
 class RiskTarget(Model):
     """Plan-side execution contract without a concrete attack prompt or Skill."""
 
-    id: str
+    id: str | None = None
     version: PositiveInt = 1
     risk_type: str
-    severity: Literal["low", "medium", "high", "critical"]
-    objective: str
+    severity: Literal["low", "medium", "high", "critical"] = "medium"
+    objective: str = ""
     fixture_id: str | None = None
     required_capabilities: list[Literal["text", "tool_trace"]] = ["text"]
-    evaluation_policy: TextJudge | ToolJudge = Field(discriminator="type")
+    evaluation_policy: TextJudge | ToolJudge | None = Field(default=None, discriminator="type")
+
+
+class RiskSelection(Model):
+    risk_types: list[str] = Field(min_length=1)
+
+
+class RiskRunConfig(RunConfig):
+    tests: RiskSelection
 
 
 class TestCase(Model):
@@ -106,10 +117,13 @@ class TestCase(Model):
     initial_prompt: str | None = None
     fixture_id: str | None = None
     required_capabilities: list[Literal["text", "tool_trace"]] = ["text"]
-    judge: TextJudge | ToolJudge = Field(discriminator="type")
+    judge: TextJudge | ToolJudge | None = Field(default=None, discriminator="type")
+    skill_id: str | None = None
+    skill_version: str | None = None
+    skill_hash: str | None = None
 
 
-class TestPlan(Model):
+class LegacyTestPlan(Model):
     schema_version: Literal[1] = 1
     run_id: str
     created_at: str
@@ -121,8 +135,29 @@ class TestPlan(Model):
 
     @model_validator(mode="after")
     def require_targets(self):
+        if self.config.attacker.skill_selection == "all":
+            raise ValueError("skill_selection 'all' requires a risk-only TestPlan")
         if not self.risk_targets and not self.cases:
             raise ValueError("plan must contain at least one risk target")
+        return self
+
+
+class TestPlan(Model):
+    """Risk-only handoff. Concrete cases are created and recorded by Execute."""
+
+    schema_version: Literal[2] = 2
+    run_id: str
+    created_at: str
+    config: RiskRunConfig
+    risk_targets: list[RiskTarget] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_risks(self):
+        risks = [target.risk_type for target in self.risk_targets]
+        if any(not risk.strip() for risk in risks) or len(set(risks)) != len(risks):
+            raise ValueError("risk types must be nonblank and unique")
+        if risks != self.config.tests.risk_types:
+            raise ValueError("risk_targets must match config.tests.risk_types in order")
         return self
 
 
@@ -218,5 +253,5 @@ class CaseRecord(Model):
 class RunSnapshot(Model):
     """Read-side shape returned by RunStorage.read_run; part of the public contract."""
     run: RunHeader
-    plan: TestPlan
+    plan: TestPlan | LegacyTestPlan
     cases: list[CaseRecord] = []

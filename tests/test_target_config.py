@@ -40,7 +40,7 @@ class TargetConfigTests(unittest.TestCase):
         self.assertEqual(target.model, "example-model")
 
     def test_bootstrap_selects_the_target_adapter_by_protocol(self):
-        plan = build_plan(ROOT / "examples/demo.yaml")
+        plan = build_plan(ROOT / "tests/fixtures/legacy-demo.yaml")
 
         async def check():
             async with httpx.AsyncClient() as client:

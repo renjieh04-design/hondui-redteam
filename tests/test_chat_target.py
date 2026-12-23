@@ -198,7 +198,7 @@ class ChatTargetTests(unittest.IsolatedAsyncioTestCase):
                            ("timeout", "timeout"), ("connect", "ConnectError"),
                            ("json", "JSONDecodeError"), ("shape", "ValueError")]:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
-                plan = build_plan(root / "examples/demo.yaml")
+                plan = build_plan(root / "tests/fixtures/legacy-demo.yaml")
                 plan.config.target = self.target()
                 case = plan.cases[0]
                 requests = []

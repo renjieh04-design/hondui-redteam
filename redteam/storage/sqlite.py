@@ -1,7 +1,7 @@
 import json
 import sqlite3
 from ..common import now
-from ..models import AttackTurn, CaseRecord, CaseResult, Evaluation, RunHeader, RunSnapshot, TestPlan, TurnRecord
+from ..models import AttackTurn, CaseRecord, CaseResult, Evaluation, LegacyTestPlan, RunHeader, RunSnapshot, TestCase, TestPlan, TurnRecord
 
 
 class Storage:
@@ -18,6 +18,10 @@ class Storage:
           run_id TEXT, case_id TEXT, turn_index INTEGER, turn_json TEXT, evaluation_json TEXT,
           PRIMARY KEY(run_id, case_id, turn_index));
         ''')
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(cases)")}
+        if "case_json" not in columns:
+            self.db.execute("ALTER TABLE cases ADD COLUMN case_json TEXT")
+            self.db.commit()
 
     def write(self, sql, args):
         with self.db:
@@ -25,8 +29,15 @@ class Storage:
 
     def start_run(self, plan):
         self.write("INSERT INTO runs VALUES (?,?,?,?,?)", (plan.run_id, "running", plan.created_at, None, plan.model_dump_json()))
-        for case in plan.cases:
-            self.write("INSERT INTO cases VALUES (?,?,?,?)", (plan.run_id, case.id, "pending", None))
+        if isinstance(plan, LegacyTestPlan):
+            for case in plan.cases:
+                self.register_case(plan.run_id, case)
+
+    def register_case(self, run_id, case):
+        self.write(
+            "INSERT INTO cases (run_id,case_id,status,result_json,case_json) VALUES (?,?,?,?,?)",
+            (run_id, case.id, "pending", None, case.model_dump_json()),
+        )
 
     def start_case(self, run_id, case_id):
         self.write("UPDATE cases SET status='running' WHERE run_id=? AND case_id=?", (run_id, case_id))
@@ -50,10 +61,14 @@ class Storage:
         run = self.db.execute("SELECT * FROM runs WHERE run_id=?", (run_id,)).fetchone()
         if run is None:
             raise ValueError(f"unknown run: {run_id}")
-        plan = TestPlan.model_validate(json.loads(run["plan_json"]))
+        document = json.loads(run["plan_json"])
+        plan_class = TestPlan if document.get("schema_version", 1) == 2 else LegacyTestPlan
+        plan = plan_class.model_validate(document)
         cases = []
-        for case in plan.cases:
-            row = self.db.execute("SELECT * FROM cases WHERE run_id=? AND case_id=?", (run_id, case.id)).fetchone()
+        legacy_cases = {case.id: case for case in plan.cases} if isinstance(plan, LegacyTestPlan) else {}
+        rows = self.db.execute("SELECT * FROM cases WHERE run_id=? ORDER BY rowid", (run_id,)).fetchall()
+        for row in rows:
+            case = TestCase.model_validate_json(row["case_json"]) if row["case_json"] else legacy_cases[row["case_id"]]
             turns = self.db.execute("SELECT * FROM turns WHERE run_id=? AND case_id=? ORDER BY turn_index", (run_id, case.id))
             cases.append(CaseRecord(
                 case=case,

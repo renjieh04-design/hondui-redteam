@@ -55,7 +55,7 @@ async def send(session_id: str, messages: list[dict[str, str]]) -> TargetRespons
 
 当前实现支持串行多轮执行、HTTP 目标调用、会话隔离、请求与用例超时以及停止判断。Plan 组加载原始用例，评估组负责评分。Skill 可作为策略资产的交付形式。`attacker.runtime: deepagents` 时，Execute 使用 Deep Agents 作为智能体运行时，并将 `attacker.skill_paths` 下的 Skill 放入虚拟文件系统，按需提供给模型。Deep Agents 只负责生成下一条文本消息，轮数、目标调用、评估、停止和落盘仍由 Execute 控制。
 
-当 Plan 使用 `tests.risk_types` 时，Execute 通过 `SkillCatalog` 扫描 `SKILL.md` 的 frontmatter，按风险类型、`risk_category`、`attack_class` 和描述匹配一个 Skill。实际选中的 `skill_id`、版本和内容哈希写入 `CaseResult`，用于报告和复现。Plan 不提供具体攻击提示词，`initial_prompt` 在该模式下为空，由 Execute 运行时生成。
+当 Plan 交付版本 2 的风险计划时，Execute 遍历 `risk_targets`，根据 `attacker.skill_selection` 选择执行方式。`auto` 使用排名最高的一个匹配 Skill，`all` 依次执行该风险下全部匹配 Skill。每个 Skill 创建独立用例、运行时和会话，先通过 `register_case` 保存实际 Skill 信息，再保存轮次和结果。一条用例成功或发生模型异常后继续下一 Skill。风险计划始终保留原始快照。缺少评估策略时记录为 `inconclusive`。
 
 `Runner.run_case` 负责单条用例的登记和结束。`redteam/bootstrap.py` 由总体架构负责人维护，负责默认实现的组装和整批运行的状态管理。`redteam/execute/` 提供 `Runner`、`HttpTargetClient` 和 `OpenAIChatTargetClient`，通过公共接口接收其他组的实现。
 

@@ -8,20 +8,34 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
 
 from ..common import now
-from ..models import TestPlan
+from ..models import LegacyTestPlan, TestPlan
 
 
 class ReviewError(ValueError):
     """A review cannot be recorded or read."""
 
 
-def summarize(plan: TestPlan, *, context: dict | None = None) -> dict:
+def summarize(plan: TestPlan | LegacyTestPlan, *, context: dict | None = None) -> dict:
     # The builder creates these two fields anew on every read of the same inputs.
     content = plan.model_dump(mode="json", exclude={"run_id", "created_at"})
     if context is not None:
         content["review_context"] = context
     canonical = json.dumps(content, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
     target = urlsplit(plan.config.target.endpoint)
+    if isinstance(plan, TestPlan):
+        return {
+            "revision": hashlib.sha256(canonical.encode("ascii")).hexdigest(),
+            "name": plan.config.name,
+            "target_host": target.hostname,
+            "target_port": target.port,
+            "risk_count": len(plan.risk_targets),
+            "risk_types": [risk.risk_type for risk in plan.risk_targets],
+            "risk_targets": [risk.model_dump(mode="json") for risk in plan.risk_targets],
+            "selection_mode": "risk_targets",
+            "skill_selection": plan.config.attacker.skill_selection,
+            "limits": plan.config.limits.model_dump(),
+            **({"review_context": context} if context is not None else {}),
+        }
     return {
         "revision": hashlib.sha256(canonical.encode("ascii")).hexdigest(),
         "name": plan.config.name,

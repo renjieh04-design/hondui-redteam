@@ -23,7 +23,7 @@ class SkillRecord:
 
 
 class SkillCatalog:
-    """Read Skill metadata and choose one deterministic candidate per risk."""
+    """Read Skill metadata and rank candidates belonging to a risk."""
 
     _ALIASES = {
         "提示注入": ("prompt_injection", "direct_prompt_injection", "indirect_prompt_injection"),
@@ -41,6 +41,9 @@ class SkillCatalog:
             raise ValueError("no SKILL.md found in attacker.skill_paths")
 
     def select(self, risk_type: str, objective: str) -> SkillRecord:
+        return self.matching(risk_type, objective)[0]
+
+    def matching(self, risk_type: str, objective: str) -> list[SkillRecord]:
         aliases = {self._normalize(risk_type), *self._ALIASES.get(risk_type, ())}
         aliases = {self._normalize(value) for value in aliases if value}
         objective_tokens = set(self._tokens(objective))
@@ -59,12 +62,12 @@ class SkillCatalog:
             score = risk_score
             if risk_score:
                 score += len(objective_tokens & set(self._tokens(record.description)))
-            ranked.append((score, record.status == "approved", record.skill_id, record))
+            if risk_score:
+                ranked.append((score, record.status == "approved", record.skill_id, record))
         ranked.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
-        best_score, _, _, record = ranked[0]
-        if best_score <= 0:
+        if not ranked:
             raise ValueError(f"no Skill matches risk type: {risk_type}")
-        return record
+        return [item[3] for item in ranked]
 
     @classmethod
     def _discover(cls, roots: list[str]):

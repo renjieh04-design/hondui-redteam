@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import time
+from uuid import uuid4
 from json import JSONDecodeError
 
 import httpx
@@ -8,7 +9,7 @@ from pydantic import ValidationError
 
 from ..common import now
 from ..interfaces import AttackStrategy, Evaluator, RunStorage, TargetClient
-from ..models import AttackTurn, CaseResult, Error, Evaluation
+from ..models import AttackTurn, CaseResult, Error, Evaluation, TestCase
 
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,32 @@ class Runner:
         self.target = target
         self.evaluator = evaluator
         self.storage = storage
+
+    async def run_risk(self, plan, risk):
+        select_skills = getattr(self.strategy, "skills_for_risk", None)
+        skills = select_skills(risk) if select_skills else [None]
+        results = []
+        for skill in skills:
+            case = TestCase(
+                id=f"case_{uuid4().hex}",
+                category=risk.risk_type,
+                severity=risk.severity,
+                objective=risk.objective or risk.risk_type,
+                fixture_id=risk.fixture_id,
+                required_capabilities=risk.required_capabilities,
+                judge=risk.evaluation_policy,
+                skill_id=skill.skill_id if skill else None,
+                skill_version=skill.version if skill else None,
+                skill_hash=skill.content_hash if skill else None,
+            )
+            self.storage.register_case(plan.run_id, case)
+            runner = self
+            if skill is not None:
+                runner = Runner(
+                    self.strategy.for_skill(skill), self.target, self.evaluator, self.storage
+                )
+            results.append(await runner.run_case(plan, case))
+        return results
 
     async def run_case(self, plan, case):
         config = plan.config

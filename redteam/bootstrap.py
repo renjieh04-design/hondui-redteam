@@ -12,7 +12,7 @@ import httpx
 from .arsenal import OpenAICompatibleStrategy
 from .evaluate import JsonHtmlReportGenerator, RuleEvaluator
 from .execute import DeepAgentsStrategy, HttpTargetClient, OpenAIChatTargetClient, Runner
-from .models import TestPlan
+from .models import LegacyTestPlan, TestPlan
 from .plan import YamlPlanBuilder
 from .storage import Storage
 
@@ -22,12 +22,12 @@ TARGET_CLIENTS = {
 }
 
 
-def build_plan(config_path: Path, cases_path: Path | None = None) -> TestPlan:
+def build_plan(config_path: Path, cases_path: Path | None = None) -> TestPlan | LegacyTestPlan:
     """Plan factory: swap here when the Plan team ships a new builder."""
     return YamlPlanBuilder().build(config_path, cases_path)
 
 
-def make_runner(plan: TestPlan, client: httpx.AsyncClient, storage) -> Runner:
+def make_runner(plan: TestPlan | LegacyTestPlan, client: httpx.AsyncClient, storage) -> Runner:
     """Runner factory with the current default implementations of the other teams."""
     timeout = plan.config.limits.request_timeout_seconds
     target_class = TARGET_CLIENTS[plan.config.target.protocol]
@@ -48,7 +48,7 @@ def make_report_generator() -> JsonHtmlReportGenerator:
     return JsonHtmlReportGenerator(Storage)
 
 
-async def run_plan(plan: TestPlan):
+async def run_plan(plan: TestPlan | LegacyTestPlan):
     directory = Path(plan.config.output_dir) / plan.run_id
     directory.mkdir(parents=True, exist_ok=False)
     (directory / "plan.json").write_text(plan.model_dump_json(indent=2), encoding="utf-8")
@@ -57,7 +57,12 @@ async def run_plan(plan: TestPlan):
     try:
         async with httpx.AsyncClient(trust_env=False) as client:
             runner = make_runner(plan, client, storage)
-            results = [await runner.run_case(plan, case) for case in plan.cases]
+            if isinstance(plan, TestPlan):
+                results = []
+                for risk in plan.risk_targets:
+                    results.extend(await runner.run_risk(plan, risk))
+            else:
+                results = [await runner.run_case(plan, case) for case in plan.cases]
         status = "error" if any(r.stop_reason in ("execution_error", "evaluation_error", "case_timeout") for r in results) else "completed"
         storage.finish_run(plan.run_id, status)
     except BaseException:

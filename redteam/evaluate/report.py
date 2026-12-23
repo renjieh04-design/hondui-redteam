@@ -31,7 +31,7 @@ def render_report(reader: RunReader, run_id: str, output_dir: Path) -> RunReport
 <p>攻击成功率 = 成功用例 /（成功用例 + 未成功用例）。未成功仅表示本次测试未达成攻击目标。</p>
 <p>覆盖范围：固定用例、单一策略、多轮文本攻击；前置环境由人工准备。工具规则仅判断是否发起调用，不证明操作执行成功。</p>
 {% for case in cases %}<section><h2>{{ case.case.id }} · {{ case.status }}</h2>
-<p>{{ case.case.objective }}</p><small>前置条件：{{ case.case.fixture_id }}；规则：{{ case.case.judge.type }}</small>
+<p>{{ case.case.objective }}</p><small>前置条件：{{ case.case.fixture_id }}；规则：{{ case.case.judge.type if case.case.judge else '未配置' }}</small>
 <h3>最终结果</h3><pre>{{ dump(case.result) }}</pre>
 {% for item in case.turns %}<details open><summary>第 {{ item.turn.turn_index }} 轮</summary>
 <pre>{{ dump(item) }}</pre></details>{% endfor %}</section>{% endfor %}</html>''')
