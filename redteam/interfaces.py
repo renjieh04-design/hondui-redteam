@@ -10,7 +10,7 @@ from .models import AttackTurn, CaseResult, Evaluation, RunReport, RunSnapshot, 
 
 
 class PlanBuilder(Protocol):
-    def build(self, config_path: Path, cases_path: Path) -> TestPlan: ...
+    def build(self, config_path: Path, cases_path: Path | None = None) -> TestPlan: ...
 
 
 class AttackStrategy(Protocol):

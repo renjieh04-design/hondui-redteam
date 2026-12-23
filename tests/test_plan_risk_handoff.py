@@ -13,6 +13,30 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RiskHandoffTests(unittest.TestCase):
+    def test_single_yaml_can_include_case_definitions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            config = {
+                "name": "single file",
+                "target": {"endpoint": "http://target", "capabilities": ["text"]},
+                "attacker": {"endpoint": "http://attacker/v1", "model": "local"},
+                "tests": {
+                    "case_ids": ["case-1"],
+                    "cases": [{
+                        "id": "case-1", "category": "format", "severity": "low",
+                        "objective": "检查格式", "initial_prompt": "返回 blue",
+                        "judge": {"type": "text_contains", "value": "blue"},
+                    }],
+                },
+            }
+            config_path = directory / "config.yaml"
+            config_path.write_text(yaml.safe_dump(config, allow_unicode=True), encoding="utf-8")
+
+            plan = build_plan(config_path)
+
+        self.assertEqual([case.id for case in plan.cases], ["case-1"])
+        self.assertIsNone(plan.config.tests.cases)
+
     def test_plan_can_deliver_risk_targets_without_prompts(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)

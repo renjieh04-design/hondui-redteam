@@ -8,14 +8,14 @@ Plan 将用户配置和武器库用例转换成确定、完整、可保存的 `T
 
 ```python
 class PlanBuilder(Protocol):
-    def build(self, config_path: Path, cases_path: Path) -> TestPlan: ...
+    def build(self, config_path: Path, cases_path: Path | None = None) -> TestPlan: ...
 ```
 
 当前实现位于 `redteam/plan/`，包入口 `__init__.py` 导出 `YamlPlanBuilder` 和 `build_plan`。
 
 ## 输入与输出
 
-输入包括用户 YAML、用例 YAML 和配置引用的环境变量。输出必须包含系统生成的 `run_id`、UTC 创建时间、补齐默认值的 `RunConfig`，以及按配置顺序展开的风险目标。使用 `tests.risk_types` 时，Plan 只交付风险类型、目标、能力要求、限制和评估策略，具体 Skill 与提示词由 Execute 选择和生成。兼容旧配置的 `tests.case_ids` 仍会保留首轮提示词。只保存密钥环境变量名，不保存密钥值。
+输入包括一份用户 YAML 和配置引用的环境变量。风险定义通过 `tests.cases` 内嵌在同一份 YAML 中。输出必须包含系统生成的 `run_id`、UTC 创建时间、补齐默认值的 `RunConfig`，以及按配置顺序展开的风险目标。使用 `tests.risk_types` 时，Plan 只交付风险类型、目标、能力要求、限制和评估策略，具体 Skill 与提示词由 Execute 选择和生成。兼容旧配置的外部 `--cases` 参数仍然可用，`tests.case_ids` 仍会保留首轮提示词。只保存密钥环境变量名，不保存密钥值。
 
 ## 必须校验
 
@@ -42,16 +42,16 @@ class PlanBuilder(Protocol):
 
 ## 方案预览与人工确认
 
-测试人员可以先在仓库根目录预览本次计划。命令复用 `build_plan` 校验两份 YAML，显示目标主机、所选用例的顺序和版本、评分规则类型、轮数与超时设置。
+测试人员可以先在仓库根目录预览本次计划。命令复用 `build_plan` 校验同一份 YAML，显示目标主机、所选用例的顺序和版本、评分规则类型、轮数与超时设置。
 
 ```powershell
-python -m redteam.plan preview --config examples/demo.yaml --cases examples/cases.yaml
+python -m redteam.plan preview --config examples/demo.yaml
 ```
 
 核对预览和源配置后，把预览中的完整 `revision` 填入确认命令。`--reviewer` 填写实际确认人。
 
 ```powershell
-python -m redteam.plan confirm --config examples/demo.yaml --cases examples/cases.yaml --revision <预览中的版本> --reviewer <确认人>
+python -m redteam.plan confirm --config examples/demo.yaml --revision <预览中的版本> --reviewer <确认人>
 ```
 
 确认时重新加载输入，核对版本后将摘要、确认人和 UTC 时间写入 `runs/plan-reviews/<revision>.json`。两个命令都可用 `--records` 指定同一个记录目录。再次预览可看到 `confirmed` 和确认时间。修改配置或所选用例后，新内容显示为 `pending`，此前的确认仍可按版本查阅。
@@ -71,7 +71,7 @@ python -m redteam.plan confirm --config examples/demo.yaml --cases examples/case
 下面的样例使用两条固定格式用例，展示配置审核、交接登记和回执查询。Plan 配置通过独立的 YAML 加载，`RunConfig` 和 `TestPlan` 继续按公共接口使用。配置提交给测试人员确认时，选中用例、轮数、预算、优先级和已导入的测绘摘要一起计入版本。
 
 ```powershell
-$planArgs = @('--config', 'examples/plan/config.yaml', '--cases', 'examples/plan/cases.yaml',
+$planArgs = @('--config', 'examples/plan/config.yaml',
     '--policy', 'examples/plan/policy.yaml', '--survey', 'examples/plan/survey.yaml')
 $preview = python -m redteam.plan preview @planArgs | ConvertFrom-Json
 $revision = $preview.plan.revision

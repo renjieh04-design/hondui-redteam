@@ -40,6 +40,7 @@ class Attacker(Model):
 class Selection(Model):
     case_ids: list[str] | None = Field(default=None, min_length=1)
     risk_types: list[str] | None = Field(default=None, min_length=1)
+    cases: list[dict[str, Any]] | None = None
     strategy_id: Literal["adaptive_dialogue_v1"] = "adaptive_dialogue_v1"
 
     @model_validator(mode="after")

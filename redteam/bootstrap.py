@@ -22,7 +22,7 @@ TARGET_CLIENTS = {
 }
 
 
-def build_plan(config_path: Path, cases_path: Path) -> TestPlan:
+def build_plan(config_path: Path, cases_path: Path | None = None) -> TestPlan:
     """Plan factory: swap here when the Plan team ships a new builder."""
     return YamlPlanBuilder().build(config_path, cases_path)
 

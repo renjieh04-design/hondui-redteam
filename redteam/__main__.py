@@ -10,7 +10,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run")
     run.add_argument("--config", type=Path, required=True)
-    run.add_argument("--cases", type=Path, default=Path("examples/cases.yaml"))
+    run.add_argument("--cases", type=Path)
     run.add_argument("--progress", action="store_true", help="Show case progress on stderr")
     report = sub.add_parser("report")
     report.add_argument("--db", type=Path, required=True)
@@ -22,7 +22,8 @@ def main():
             if args.progress:
                 logging.basicConfig(level=logging.WARNING, format="%(message)s")
                 logging.getLogger("redteam.execute.runner").setLevel(logging.INFO)
-            plan = build_plan(args.config.resolve(), args.cases.resolve())
+            cases = args.cases.resolve() if args.cases else None
+            plan = build_plan(args.config.resolve(), cases)
             directory = asyncio.run(run_plan(plan))
             result = make_report_generator().generate(directory / "run.sqlite", plan.run_id, directory)
             print(f"run_id: {plan.run_id}\nstatus: {result.status}\nreport: {directory / 'report.html'}")

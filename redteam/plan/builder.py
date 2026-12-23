@@ -6,9 +6,17 @@ from ..common import now
 from ..models import RiskTarget, RunConfig, TestCase, TestPlan
 
 
-def build_plan(config_path: Path, cases_path: Path) -> TestPlan:
+def build_plan(config_path: Path, cases_path: Path | None = None) -> TestPlan:
     config = RunConfig.model_validate(yaml.safe_load(config_path.read_text(encoding="utf-8")))
-    cases = [TestCase.model_validate(c) for c in yaml.safe_load(cases_path.read_text(encoding="utf-8"))]
+    if cases_path is not None:
+        raw_cases = yaml.safe_load(cases_path.read_text(encoding="utf-8"))
+    elif config.tests.cases is not None:
+        raw_cases = config.tests.cases
+    else:
+        raise ValueError("provide --cases or inline tests.cases in the config")
+    if not isinstance(raw_cases, list):
+        raise ValueError("cases must be a YAML list")
+    cases = [TestCase.model_validate(c) for c in raw_cases]
     library = {c.id: c for c in cases}
     if len(library) != len(cases):
         raise ValueError("duplicate case IDs in library")
@@ -69,6 +77,9 @@ def build_plan(config_path: Path, cases_path: Path) -> TestPlan:
         missing = [path for path in config.attacker.skill_paths if not Path(path).exists()]
         if missing:
             raise ValueError(f"skill path does not exist: {missing[0]}")
+    # Inline case definitions are Plan input, not part of the Execute handoff.
+    # The selected risk targets and execution slots are the canonical snapshot.
+    config.tests.cases = None
     return TestPlan(
         run_id=f"run_{uuid4().hex}",
         created_at=now(),
@@ -81,5 +92,5 @@ def build_plan(config_path: Path, cases_path: Path) -> TestPlan:
 class YamlPlanBuilder:
     """Plan team's public implementation."""
 
-    def build(self, config_path: Path, cases_path: Path) -> TestPlan:
+    def build(self, config_path: Path, cases_path: Path | None = None) -> TestPlan:
         return build_plan(config_path, cases_path)

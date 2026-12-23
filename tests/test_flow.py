@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class FlowTests(unittest.TestCase):
     def plan(self, directory):
-        plan = build_plan(ROOT / "examples/demo.yaml", ROOT / "examples/cases.yaml")
+        plan = build_plan(ROOT / "examples/demo.yaml")
         plan.config.output_dir = directory
         return plan
 
