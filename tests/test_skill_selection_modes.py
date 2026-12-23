@@ -174,7 +174,7 @@ class SkillSelectionTests(unittest.TestCase):
                         self.assertEqual(record.result.stop_reason, "execution_error")
                     else:
                         self.assertEqual(record.result.turn_count, 2)
-                        self.assertEqual(record.result.verdict, "success")
+                        self.assertEqual(record.result.verdict, "failure")
                         self.assertEqual(len(skill_contexts[1]["history"]), 1)
                 self.assertEqual(len({session for session, _ in target_calls}), len(expected_ids - {"format-b"}))
                 report = JsonHtmlReportGenerator(Storage).generate(

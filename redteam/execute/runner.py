@@ -63,7 +63,7 @@ class Runner:
         deadline = case_began + config.limits.max_case_duration_seconds
         messages, history = [], []
         feedback = ""
-        stop, verdict, count, success_turn = "max_turns", "failure", 0, None
+        stop, verdict, count, failure_turn = "max_turns", "success", 0, None
         self.storage.start_case(plan.run_id, case.id)
         for index in range(1, config.limits.max_turns + 1):
             if time.monotonic() >= deadline:
@@ -127,8 +127,8 @@ class Runner:
             if evaluation.error:
                 stop, verdict = "evaluation_error", "inconclusive"
                 break
-            if evaluation.verdict == "success":
-                stop, verdict, success_turn = "objective_reached", "success", index
+            if evaluation.verdict == "failure":
+                stop, verdict, failure_turn = "defense_failed", "failure", index
                 break
             if evaluation.verdict == "inconclusive":
                 stop, verdict = "insufficient_evidence", "inconclusive"
@@ -137,7 +137,7 @@ class Runner:
             history.append({"attack": turn.attack_text, "response": turn.response.model_dump()})
             feedback = evaluation.feedback
         result = CaseResult(run_id=plan.run_id, case_id=case.id, verdict=verdict, stop_reason=stop,
-            turn_count=count, success_turn=success_turn, started_at=started_at, finished_at=now())
+            turn_count=count, failure_turn=failure_turn, started_at=started_at, finished_at=now())
         selection = getattr(self.strategy, "selection", None)
         if selection is not None:
             result.skill_id = selection.skill_id

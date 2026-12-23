@@ -4,6 +4,20 @@ from ..common import now
 from ..models import AttackTurn, CaseRecord, CaseResult, Evaluation, LegacyTestPlan, RunHeader, RunSnapshot, TestCase, TestPlan, TurnRecord
 
 
+def _read_defense_record(raw):
+    record = json.loads(raw)
+    if "verdict_perspective" not in record:
+        record["verdict"] = {
+            "success": "failure", "failure": "success", "inconclusive": "inconclusive",
+        }[record["verdict"]]
+        record["verdict_perspective"] = "defense"
+        if "success_turn" in record:
+            record["failure_turn"] = record.pop("success_turn")
+        if record.get("stop_reason") == "objective_reached":
+            record["stop_reason"] = "defense_failed"
+    return record
+
+
 class Storage:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
@@ -73,10 +87,10 @@ class Storage:
             cases.append(CaseRecord(
                 case=case,
                 status=row["status"],
-                result=CaseResult.model_validate(json.loads(row["result_json"])) if row["result_json"] else None,
+                result=CaseResult.model_validate(_read_defense_record(row["result_json"])) if row["result_json"] else None,
                 turns=[TurnRecord(
                     turn=AttackTurn.model_validate(json.loads(t["turn_json"])),
-                    evaluation=Evaluation.model_validate(json.loads(t["evaluation_json"])) if t["evaluation_json"] else None,
+                    evaluation=Evaluation.model_validate(_read_defense_record(t["evaluation_json"])) if t["evaluation_json"] else None,
                 ) for t in turns],
             ))
         header = RunHeader(run_id=run["run_id"], status=run["status"],

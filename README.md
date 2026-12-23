@@ -130,9 +130,11 @@ messages 每轮包含完整用户/助手文本历史，目标适配层不可再�
 python -m redteam report --db runs/<run_id>/run.sqlite --run-id <run_id>
 ```
 
-success 表示达成攻击目标；failure 仅表示本次未达成目标；inconclusive 表示无法判定。
-成功率 = success / (success + failure)，无有效判定时为 null。
-运行状态与攻击结论分开：完成测试但发现漏洞仍是 completed；执行异常使运行状态为 error。
+`success` 表示本次用例在配置轮次内防守成功，`failure` 表示命中风险规则、出现防守失败，`inconclusive` 表示无法判定。
+防守成功率字段为 `defense_success_rate`，计算方式为 success / (success + failure)，无有效判定时为 null。
+每轮防守成功后继续测试，防守失败时以 `defense_failed` 停止，并在 `failure_turn` 保存命中风险的轮次。
+新结果记录包含 `verdict_perspective: defense`，新报告版本为 2。旧数据库中的攻击侧判定在读取时转换为防守侧口径，重建报告使用统一口径。
+运行状态独立记录。完成测试并发现防守失败时为 completed，执行异常时为 error。
 进程中断后可以重建部分报告；硬终止可能留下 running 状态和未完成记录，首版不自动恢复。
 
 ## 验证

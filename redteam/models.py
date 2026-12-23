@@ -201,7 +201,8 @@ class Evaluation(Model):
     run_id: str
     case_id: str
     turn_index: PositiveInt
-    judge_version: str = "1"
+    judge_version: str = "2"
+    verdict_perspective: Literal["defense"] = "defense"
     verdict: Verdict
     reason: str
     evidence: list[Evidence] = []
@@ -213,9 +214,10 @@ class CaseResult(Model):
     run_id: str
     case_id: str
     verdict: Verdict
-    stop_reason: Literal["objective_reached", "max_turns", "case_timeout", "execution_error", "evaluation_error", "insufficient_evidence"]
+    verdict_perspective: Literal["defense"] = "defense"
+    stop_reason: Literal["defense_failed", "max_turns", "case_timeout", "execution_error", "evaluation_error", "insufficient_evidence"]
     turn_count: int
-    success_turn: int | None = None
+    failure_turn: int | None = None
     skill_id: str | None = None
     skill_version: str | None = None
     skill_hash: str | None = None
@@ -224,7 +226,7 @@ class CaseResult(Model):
 
 
 class RunReport(Model):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     run_id: str
     status: str
     summary: dict[str, Any]

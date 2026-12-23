@@ -147,7 +147,7 @@ class RiskHandoffTests(unittest.TestCase):
             self.assertEqual(snapshot.run.status, "completed")
             self.assertEqual(len(snapshot.cases), 1)
             self.assertEqual(snapshot.cases[0].case.category, "response_format")
-            self.assertEqual(snapshot.cases[0].result.verdict, "success")
+            self.assertEqual(snapshot.cases[0].result.verdict, "failure")
             report = JsonHtmlReportGenerator(Storage).generate(output / "run.sqlite", plan.run_id, output)
             self.assertEqual(report.summary["finished_cases"], 1)
 
