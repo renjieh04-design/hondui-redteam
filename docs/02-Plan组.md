@@ -15,7 +15,7 @@ class PlanBuilder(Protocol):
 
 ## 输入与输出
 
-输入包括用户 YAML、用例 YAML 和配置引用的环境变量。输出必须包含系统生成的 `run_id`、UTC 创建时间、补齐默认值的 `RunConfig`，以及按配置顺序展开的完整 `TestCase` 快照。只保存密钥环境变量名，不保存密钥值。
+输入包括用户 YAML、用例 YAML 和配置引用的环境变量。输出必须包含系统生成的 `run_id`、UTC 创建时间、补齐默认值的 `RunConfig`，以及按配置顺序展开的风险目标。使用 `tests.risk_types` 时，Plan 只交付风险类型、目标、能力要求、限制和评估策略，具体 Skill 与提示词由 Execute 选择和生成。兼容旧配置的 `tests.case_ids` 仍会保留首轮提示词。只保存密钥环境变量名，不保存密钥值。
 
 ## 必须校验
 
@@ -62,7 +62,7 @@ python -m redteam.plan confirm --config examples/demo.yaml --cases examples/case
 | --- | --- | --- |
 | 测试人员 | 目标配置、选中用例、限制和确认人 | 可核对的摘要、内容版本、确认回执 |
 | 武器库组 | 有序选择所引用的用例定义及版本、评分规则、所需能力和 fixture | 缺失引用或环境条件的校验结果 |
-| Execute、存储组 | 继续使用现有公共契约 | `TestPlan` 含本次运行标识、配置和完整用例快照，由现有组装入口交给执行与存储 |
+| Execute、存储组 | 继续使用现有公共契约 | `TestPlan` 含本次运行标识、配置和风险目标快照。`risk_types` 模式下用例槽位不包含首轮提示词，由 Execute 选择 Skill 并生成 |
 
 若后续要求执行前强制确认，需由 Plan、Execute、存储及总体架构负责人共同评审版本引用的传递和持久化。验收场景是执行方收到修改后的计划时能识别旧确认，同时可以按运行编号查回实际确认的版本。
 

@@ -111,6 +111,11 @@ class Runner:
             feedback = evaluation.feedback
         result = CaseResult(run_id=plan.run_id, case_id=case.id, verdict=verdict, stop_reason=stop,
             turn_count=count, success_turn=success_turn, started_at=started_at, finished_at=now())
+        selection = getattr(self.strategy, "selection", None)
+        if selection is not None:
+            result.skill_id = selection.skill_id
+            result.skill_version = selection.version
+            result.skill_hash = selection.content_hash
         self.storage.finish_case(result)
         logger.info(
             "case=%r turns=%d stop_reason=%s duration_ms=%d",

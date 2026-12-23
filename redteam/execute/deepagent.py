@@ -12,6 +12,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from .skill_catalog import SkillCatalog, SkillRecord
+
 
 class DeepAgentsStrategy:
     """Generate one test message per turn through the Deep Agents harness."""
@@ -20,8 +22,10 @@ class DeepAgentsStrategy:
         self.attacker = attacker
         self.timeout = timeout
         self._agent = None
+        self._case_id = None
+        self.selection: SkillRecord | None = None
 
-    def _load_runtime(self):
+    def _load_runtime(self, skill: SkillRecord):
         try:
             from deepagents import FilesystemPermission, create_deep_agent
             from deepagents.backends import StateBackend
@@ -40,7 +44,7 @@ class DeepAgentsStrategy:
             timeout=self.timeout,
             max_retries=0,
         )
-        files = self._skill_files(create_file_data)
+        files = self._skill_files([skill.path], create_file_data)
         backend = StateBackend()
         agent = create_deep_agent(
             model=model,
@@ -70,9 +74,9 @@ class DeepAgentsStrategy:
 
         return os.environ[self.attacker.api_key_env]
 
-    def _skill_files(self, create_file_data) -> dict[str, Any]:
+    def _skill_files(self, skill_paths: list[Path], create_file_data) -> dict[str, Any]:
         files: dict[str, Any] = {}
-        for raw_path in self.attacker.skill_paths:
+        for raw_path in skill_paths:
             source = Path(raw_path).expanduser().resolve()
             if not source.exists():
                 raise ValueError(f"skill path does not exist: {raw_path}")
@@ -110,9 +114,15 @@ class DeepAgentsStrategy:
         return data.decode("utf-8", errors="replace")
 
     async def next_attack(self, case, history, feedback):
-        if self._agent is None:
-            self._agent, files = self._load_runtime()
+        if self._case_id != case.id:
+            self.selection = None
+            self._agent = None
+            self.selection = SkillCatalog(self.attacker.skill_paths).select(
+                case.category, case.objective
+            )
+            self._agent, files = self._load_runtime(self.selection)
             self._files = files
+            self._case_id = case.id
 
         request = {
             "objective": case.objective,

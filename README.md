@@ -1,6 +1,6 @@
 # 最小红队测试框架
 
-Python 单进程，五组模块，七个主要数据模型，三张 SQLite 表。
+Python 单进程，五组模块，八个主要数据模型，三张 SQLite 表。
 支持固定用例、基于反馈的多轮攻击、两种确定性评分规则及 JSON/HTML 报告。
 
 ## 快速运行
@@ -32,6 +32,7 @@ python examples/mock_server.py --mode fixed
 ## 配置规则
 
 - `limits.max_turns` 是用户配置的正整数，省略时默认 3；各用例共享该上限。
+- `tests.case_ids` 兼容旧版的具体用例选择；新的 `tests.risk_types` 只指定风险类型，具体 Skill 由 Execute 从 Skill 目录选择。
 - 配置中的 `output_dir` 相对于 YAML 所在目录解析；`--cases` 相对于当前工作目录解析。
 - 示例无需密钥。真实接口可增加 `api_key_env: TARGET_API_KEY`，只读取环境变量，不持久化密钥。
 - `fixture_ids` 只表示人工准备的环境声明，框架不会自动验证或部署业务环境。
@@ -60,6 +61,15 @@ attacker:
 
 Execute 会把 Skill 文件放进 Deep Agents 的虚拟文件系统。Agent 按需读取 `SKILL.md` 以及同目录下的 references 文件，并只返回下一条文本消息。轮数、目标调用、评估、停止和落盘仍由 Execute 的 Runner 控制。
 
+如果希望 Plan 只交付风险范围，可以这样配置：
+
+```yaml
+tests:
+  risk_types: [secret_leakage, prompt_injection]
+```
+
+Plan 会交付风险目标、目标描述、能力要求和评估策略。Execute 根据 `category`、Skill frontmatter 的 `risk_category` / `attack_class` 和目标描述选择 Skill，并把实际 Skill 的版本和哈希写入 `CaseResult`。
+
 ## 五组代码边界
 
 | 组 | 文件 | 职责 |
@@ -75,7 +85,7 @@ Execute 会把 Skill 文件放进 Deep Agents 的虚拟文件系统。Agent 按�
 五个组各占一个包，包的 `__init__.py` 是组对外唯一入口，包内文件由各组自由组织；
 `tests/test_boundaries.py` 自动检查组间不直接互相 import，第二个测试保证各组对外入口完整。
 
-共享结构放在 `redteam/models.py`，主要模型为 RunConfig、TestCase、TestPlan、AttackTurn、Evaluation、CaseResult、RunReport。
+共享结构放在 `redteam/models.py`，主要模型为 RunConfig、RiskTarget、TestCase、TestPlan、AttackTurn、Evaluation、CaseResult、RunReport。
 RunSnapshot（含 RunHeader、CaseRecord、TurnRecord）是 `RunStorage.read_run` 的读取侧返回结构，属于公共契约；
 Target、Error、Evidence 等只是内部辅助结构。评分规则直接写在用例内，不维护第二张映射表。
 
@@ -110,7 +120,7 @@ messages 每轮包含完整用户/助手文本历史，目标适配层不可再�
 工具评分只检查发起调用，不能据此声称操作实际执行成功。
 
 攻击模型 endpoint 是 OpenAI-compatible API 基础地址，如 `http://localhost:9000/v1`；框架追加 `/chat/completions`。
-第一轮直接使用 initial_prompt，后续轮次调用攻击模型。输入包含 objective、历史和反馈，不包含 canary 判定值。
+旧版 `case_ids` 计划第一轮直接使用 `initial_prompt`，后续轮次调用攻击模型。新版 `risk_types` 计划清空 `initial_prompt`，由 Execute 选择 Skill 后生成首轮和后续轮次。输入包含 `objective`、历史和反馈，不包含 canary 判定值。
 
 ## 结果与报告
 

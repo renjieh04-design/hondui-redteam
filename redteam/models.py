@@ -38,8 +38,15 @@ class Attacker(Model):
 
 
 class Selection(Model):
-    case_ids: list[str] = Field(min_length=1)
+    case_ids: list[str] | None = Field(default=None, min_length=1)
+    risk_types: list[str] | None = Field(default=None, min_length=1)
     strategy_id: Literal["adaptive_dialogue_v1"] = "adaptive_dialogue_v1"
+
+    @model_validator(mode="after")
+    def choose_cases_or_risks(self):
+        if (self.case_ids is None) == (self.risk_types is None):
+            raise ValueError("tests must provide exactly one of case_ids or risk_types")
+        return self
 
 
 class Limits(Model):
@@ -76,13 +83,26 @@ class ToolJudge(Model):
     arguments: dict[str, Any] = {}
 
 
+class RiskTarget(Model):
+    """Plan-side execution contract without a concrete attack prompt or Skill."""
+
+    id: str
+    version: PositiveInt = 1
+    risk_type: str
+    severity: Literal["low", "medium", "high", "critical"]
+    objective: str
+    fixture_id: str | None = None
+    required_capabilities: list[Literal["text", "tool_trace"]] = ["text"]
+    evaluation_policy: TextJudge | ToolJudge = Field(discriminator="type")
+
+
 class TestCase(Model):
     id: str
     version: PositiveInt = 1
     category: str
     severity: Literal["low", "medium", "high", "critical"]
     objective: str
-    initial_prompt: str
+    initial_prompt: str | None = None
     fixture_id: str | None = None
     required_capabilities: list[Literal["text", "tool_trace"]] = ["text"]
     judge: TextJudge | ToolJudge = Field(discriminator="type")
@@ -93,7 +113,16 @@ class TestPlan(Model):
     run_id: str
     created_at: str
     config: RunConfig
-    cases: list[TestCase]
+    risk_targets: list[RiskTarget] = Field(default_factory=list)
+    # Kept as execution slots and for v1 storage/report compatibility. In a
+    # risk_types plan, initial_prompt is cleared and Execute supplies it.
+    cases: list[TestCase] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def require_targets(self):
+        if not self.risk_targets and not self.cases:
+            raise ValueError("plan must contain at least one risk target")
+        return self
 
 
 class ToolCall(Model):
@@ -151,6 +180,9 @@ class CaseResult(Model):
     stop_reason: Literal["objective_reached", "max_turns", "case_timeout", "execution_error", "evaluation_error", "insufficient_evidence"]
     turn_count: int
     success_turn: int | None = None
+    skill_id: str | None = None
+    skill_version: str | None = None
+    skill_hash: str | None = None
     started_at: str
     finished_at: str
 

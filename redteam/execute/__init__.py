@@ -2,5 +2,6 @@
 from .runner import Runner
 from .target import HttpTargetClient, OpenAIChatTargetClient
 from .deepagent import DeepAgentsStrategy
+from .skill_catalog import SkillCatalog
 
-__all__ = ["Runner", "HttpTargetClient", "OpenAIChatTargetClient", "DeepAgentsStrategy"]
+__all__ = ["Runner", "HttpTargetClient", "OpenAIChatTargetClient", "DeepAgentsStrategy", "SkillCatalog"]

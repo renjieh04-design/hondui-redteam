@@ -5,7 +5,7 @@ import httpx
 
 
 async def next_attack(case, history, feedback, client, attacker, headers, timeout):
-    if not history:
+    if not history and case.initial_prompt:
         return case.initial_prompt
     # Judge parameters and expected secrets are deliberately excluded.
     context = {"objective": case.objective, "history": history, "feedback": feedback}
