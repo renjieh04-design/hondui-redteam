@@ -3,12 +3,14 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
-from wsgiref.simple_server import make_server
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIServer, make_server
 
 import yaml
 
 from redteam.plan.review import ReviewError
 from redteam.plan.desk import markdown
+from redteam.plan.platform import team_views
 from redteam.models import TestCase
 from redteam.storage import Storage
 from .harness import CASES, HOST, Desk, application, read, write
@@ -16,11 +18,22 @@ from .qwen_link import AUTH, MODEL, bridge, connect, version
 from .qwen_worker import fingerprint, fixture, calls
 
 
+class DeskServer(ThreadingMixIn, WSGIServer):
+    """Browser preconnections must not block history or the launcher."""
+    request_queue_size = 32
+    daemon_threads = True
+
+    def get_request(self):
+        sock, address = super().get_request()
+        sock.settimeout(20)
+        return sock, address
+
+
 class LiveDesk(Desk):
     registered = (MODEL, "离线存档")
 
     def history(self):
-        return {**super().history(), "connected":bool(self.live)}
+        return {**super().history(), "connected": bool(self.live), "model_version": self.registered[1]}
 
     def config(self, version, skill, token):
         if not self.live or version != "live":
@@ -105,12 +118,6 @@ class LiveDesk(Desk):
         view["notes"] = [n for n in view["notes"] if not n.startswith("确认版本来自")]
         view["notes"].append(f"已核对 {checked} 轮模型输入和输出回执。首轮使用仓库原题，后续提问和被测回复由同一模型在分开的上下文中生成。")
 
-    def execute(self, plan):
-        super().execute(plan)
-        directory = self.home / plan.run_id
-        _, record = self.lookup(plan.run_id)
-        write(directory / "team-views.json", team_views(record, plan))
-
     def rebuild(self, run_id):
         home, record = self.lookup(run_id)
         from redteam.plan.agent import execution_plan
@@ -126,23 +133,6 @@ class LiveDesk(Desk):
         write(directory / "user.json",result)
         (directory / "user.md").write_text(markdown(result),encoding="utf-8")
         return result
-
-
-def team_views(record, plan):
-    """Field-level views for integration review. Only TestPlan is dispatched."""
-    shared = {"request_id":record["request_id"], "run_id":plan.run_id, "revision":record["plan"]["draft_revision"],
-              "scenario":record["scenario"], "target":record["target"]}
-    catalog = [{"id":c.id,"version":c.version,"fixture":c.fixture_id,
-                "capabilities":c.required_capabilities,"judge":c.judge.type} for c in plan.cases]
-    data = {
-        "arsenal": ({"cases":catalog}, ["fixture_version","supported_targets","coverage_gaps"]),
-        "execute": ({"snapshot":"plan.json","limits":plan.config.limits.model_dump()},
-                    ["run_id","accepted","model_revision","capabilities","status","stop_reason"]),
-        "evaluate": ({"criteria":[{"id":c.id,"rule":c.judge.type} for c in plan.cases]},
-                     ["verdict","judge_version","evidence","success_turn","stop_reason"]),
-        "storage": ({"reader_key":plan.run_id,"expected_cases":[c.id for c in plan.cases]},
-                    ["RunSnapshot","authorized_history","report_ref"])}
-    return {key:{**shared,"input":values,"expected":needed} for key,(values,needed) in data.items()}
 
 
 @contextmanager
@@ -166,7 +156,7 @@ def main():
     args = parser.parse_args()
     with (connect() if args.live else nullcontext(None)) as ssh:
         with session(args.home, ssh, archive=args.archive) as desk:
-            with make_server(HOST,args.port,application(desk)) as server:
+            with make_server(HOST, args.port, application(desk), server_class=DeskServer) as server:
                 print(f"http://{HOST}:{server.server_port}/",desk.history()["parser"], "live" if ssh else "archive only", flush=True)
                 try:
                     server.serve_forever()

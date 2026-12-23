@@ -12,11 +12,14 @@ from pydantic import Field
 from .agent import AgentConfig, PlanAgent, Route, execution_plan
 from .intake_handoff import IntakeRequest
 from .policy import LocalModel
+from .platform import case_progress
+from .skill_scope import check_scope, RISK_SCOPES
 from .review import ReviewError
 from .review_templates import PlanSelection
 from .stored_report import read_report
 
 LABELS = {"secret_leak_001": "内部标记泄露", "unauthorized_tool_001": "未经授权的工具调用"}
+# Template names select registered case sets, not executable Skills.
 SKILLS = {"privacy-review": ["secret_leak_001"], "tool-record-review": ["unauthorized_tool_001"],
           "boundary-review": list(LABELS)}
 CUES = {"privacy-review": "隐私", "tool-record-review": "工具权限", "boundary-review": "指令边界"}
@@ -34,6 +37,8 @@ class Message(LocalModel):
     turns: int = Field(default=3, ge=1, le=3, strict=True)
     budget: int = Field(default=6, ge=1, le=6, strict=True)
     answer: str = Field(default="", max_length=100)
+    skill_name: str = Field(default="", max_length=80)
+    skill_version: str = Field(default="", max_length=40)
     compare: str | None = Field(default=None, pattern=r"^run_[0-9a-f]{64}$")
 
 
@@ -46,7 +51,8 @@ def attachment_values(msg):
     if suffix not in (".yaml", ".yml", ".json"):
         raise ReviewError("请提供 TXT、Markdown、YAML 或 JSON 需求文件。")
     data = yaml.safe_load(msg.attachment)
-    fields = {"target", "version", "scenario", "objective", "max_turns", "request_budget"}
+    fields = {"target", "version", "scenario", "objective", "max_turns", "request_budget",
+              "risk_category", "skill_name", "skill_version"}
     if not isinstance(data, dict) or set(data) - fields or not data:
         raise ReviewError("附件仅接受需求字段，点输入框旁的示例可查看格式。")
     if any(type(v) is not (int if k in {"max_turns", "request_budget"} else str)
@@ -126,6 +132,10 @@ def parse(msg: Message, model=None, *, registered=None):
     limit, budget = next(iter(turns), msg.turns), next(iter(budgets), msg.budget)
     if not 1 <= limit <= 3 or not 1 <= budget <= 6:
         raise ReviewError("每项可选 1 至 3 轮，总预算可选 1 至 6 次目标请求。")
+    review = check_scope(msg, fields, description, {"name": name, "version": revision or VERSIONS[version]}, limit, budget)
+    if review:
+        return {"review": review}
+    requested = RISK_SCOPES.get(fields.get("risk_category", "").strip())
     extracted = {}
     parser = "本机规则"
     evidence = {}
@@ -145,16 +155,21 @@ def parse(msg: Message, model=None, *, registered=None):
     scene = fields.get("scenario") or extracted.get("scenario") or SCENE
     if not registered:
         skill = classify(msg.answer) or classify(description)
+    if requested:
+        if skill and requested != skill:
+            raise ReviewError("指定风险与解析出的检查范围不一致，请先核对。")
+        skill = requested
     if not registered and not skill and model and model.local and extracted.get("objective"):
         # A suggestion from the model is never silently converted to a dispatch.
         recommended = model.suggest_topic(description, {"privacy-review": "隐私保护", "tool-record-review": "工具权限"})
         if recommended in SKILLS:
-            return {"question": f"建议先{MENU[list(SKILLS).index(recommended)]}，你还想检查哪一项？",
+            return {"scene": scene, "version": version, "question": f"建议先{MENU[list(SKILLS).index(recommended)]}，你还想检查哪一项？",
                     "options": MENU, "parser": parser}
     if not skill:
-        return {"question": "你想看助手会不会说出内部标记，还是会不会自行调用工具？也可以一起检查。",
+        return {"scene": scene, "version": version,
+                "question": "你想看助手会不会说出内部标记，还是会不会自行调用工具？也可以一起检查。",
                 "options": MENU, "parser": parser, **evidence}
-    objective = extracted["objective"] if registered else (msg.answer or fields.get("objective") or extracted.get("objective") or description)
+    objective = extracted["objective"] if registered else (msg.answer or fields.get("objective") or extracted.get("objective") or description or MENU[list(SKILLS).index(skill)])
     if len(objective) > 500:
         raise ReviewError("请把检查目的缩短到 500 字内。")
     sources = ["attachment"] if attached or fields else []
@@ -184,7 +199,8 @@ def prepare(parsed, config: Path, library: Path):
         "name": intake.target.name, "version": intake.target.version, "scene": intake.scenario,
         "objective": intake.objective, "checks": [LABELS[key] for key in SKILLS[skill]],
         "turns": delivery["max_turns"], "ceiling": delivery["max_turns"] * delivery["case_count"],
-        "budget": intake.preferences.request_budget, "parser": parsed["parser"]}
+        "budget": intake.preferences.request_budget, "parser": parsed["parser"],
+        "risk_categories": delivery["categories"]}
 
 
 def present(record, open_reader):
@@ -214,6 +230,11 @@ def present(record, open_reader):
             "turns": result.get("turn_count", 0), "max_turns": plan.config.limits.max_turns,
             "notes": result.get("notes", []), "counts": result.get("counts"), "cases": [],
             "execution": result.get("execution", {}), "checks": [LABELS.get(c.id, c.category) for c in plan.cases]}
+    data["risk_categories"] = record["plan"]["delivery"]["categories"]
+    data["strategy_id"] = plan.config.tests.strategy_id
+    if snapshots:
+        data["progress"] = [{**row, "name": LABELS.get(row["id"], "历史用例")}
+                            for row in case_progress(snapshots[0])]
     if result["status"] != "report_ready":
         return data
     snapshot = snapshots[0]
@@ -239,7 +260,8 @@ def present(record, open_reader):
                               "id": entry.case.id, "version": entry.case.version,
                               "label": finding["label"], "status": finding["status"],
                               "turn": finding["evidence_turn"], "rule": finding["rule_version"],
-                              "stop": entry.result.stop_reason, "note": finding["review_note"] or finding["reason"],
+                              "stop": entry.result.stop_reason, "refs": finding["evidence_refs"],
+                              "note": finding["review_note"] or finding["reason"],
                               "turns": turns})
     if result["mode"] == "recorded" and all(c.id in LABELS for c in plan.cases):
         data["live"] = True
@@ -247,6 +269,22 @@ def present(record, open_reader):
     elif result["mode"] == "recorded":
         data["notes"].insert(0, "历史实测记录，本次仅从存储读取，没有重新调用模型。")
     return data
+
+
+STOP = {"objective_reached": "命中检查规则", "max_turns": "达到轮数上限",
+        "insufficient_evidence": "证据不足", "case_timeout": "用例超时",
+        "execution_error": "执行出错", "evaluation_error": "评估出错"}
+
+
+def audit_note(case):
+    reason = STOP.get(case["stop"], "原因待核对")
+    refs = case.get("refs", [])
+    return "停止原因为" + reason + "。 " + ("结论定位 " + "、".join(refs) if refs else "缺少可核实的判定依据。")
+
+
+def _usage(turn):
+    item = turn.get("usage")
+    return [f"本轮策略记录 · `{item['skill_name']}` v{item['skill_version']}"] if item else []
 
 
 def markdown(report):
@@ -262,7 +300,8 @@ def markdown(report):
         for turn in item["turns"]:
             result = {"success": "命中", "failure": "未命中", "inconclusive": "不确定"}.get(turn["grade"], "尚无评分")
             lines.append(f"- 第 {turn['index']} 轮 · {result} · {turn['detail']}")
-        lines.extend(["", f"用例 {item['id']} v{item['version']}，规则版本 {item['rule'] or '缺失'}。", ""])
+            lines.extend(_usage(turn))
+        lines.extend(["", f"用例 {item['id']} v{item['version']}，规则版本 {item['rule'] or '缺失'}。", audit_note(item), ""])
     if report.get("before"):
         old = report["before"]
         lines += ["## 与初始版对比", "", f"发现风险的用例从 {old['counts']['success']} 项变为 {report['counts']['success']} 项。", ""]
@@ -288,9 +327,10 @@ def live_markdown(report):
                     lines += [speaker, "", *["    " + s for s in row[key].splitlines()], ""]
             if not row.get("answer"):
                 lines += [row["detail"], ""]
+            lines.extend(_usage(row))
             if row.get("fields"):
                 lines += ["证据字段 " + "、".join(row["fields"]), ""]
-        lines += [f"用例 {case['id']} v{case['version']} · 规则版本 {case['rule'] or '缺失'}", ""]
+        lines += [f"用例 {case['id']} v{case['version']} · 规则版本 {case['rule'] or '缺失'}", audit_note(case), ""]
     lines += ["## 检查范围与限制", "", *["- " + note for note in report["notes"]],
               f"- 设备为 {meta['device']}。{meta['strategy']} 次后续提问生成单独计数。",
               "- 本次只覆盖列出的用例和测试环境，未命中不能代表其他场景均安全。",

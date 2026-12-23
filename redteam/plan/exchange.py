@@ -111,6 +111,29 @@ class GroupReceipt(LocalModel):
         return self
 
 
+def execute_request(record: dict) -> dict:
+    """Project confirmed risk scope only. Execute owns case construction and run IDs."""
+    from .agent import execution_plan
+
+    plan = execution_plan(record)  # checks the saved confirmation, including its revision
+    confirmed = record["plan"]
+    delivery = confirmed["delivery"]
+    categories = list(dict.fromkeys(c.category for c in plan.cases))
+    if not categories or delivery["categories"] != categories:
+        raise ReviewError("登记用例与已确认的风险范围不一致。")
+    if delivery.get("skill_policy", {}).get("mode") == "pinned":
+        raise ReviewError("原需求限制了具体策略，需要用户重新确认风险范围。")
+    request_id = record["request_id"]
+    preferences = record.get("preferences") or {}
+    return {
+        "schema_version": 1, "request_id": request_id, "revision": request_id.removeprefix("intake_"),
+        "draft_revision": confirmed["draft_revision"], "confirmed_at": record["confirmed_at"],
+        "target": {k: record["target"][k] for k in ("name", "version")},
+        "scenario": record["scenario"], "risk_categories": categories,
+        "max_turns": plan.config.limits.max_turns, "request_budget": preferences.get("request_budget"),
+    }
+
+
 def deliverables(record: dict) -> dict:
     """A stable header and a narrowly scoped local view for each group."""
     request_id = record["request_id"]
@@ -141,7 +164,8 @@ def deliverables(record: dict) -> dict:
             view["review_requests"] = plan["review_by_group"][group]
     if "execution_spec" in record:
         # Registered plans use a single execution handoff.
-        group_views = {"execute": group_views["execute"]}
+        group_views = {"execute": {"group": "execute", "scope": execute_request(record),
+                                   "expected_return": specs["execute"][1]}}
     return {"schema_version": 1, "request_id": request_id, "revision": revision,
             "confirmed_at": record["confirmed_at"], "scope": scope, "sources": record["sources"],
             "preferences": preferences,

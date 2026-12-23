@@ -1,0 +1,12 @@
+{
+  "run_id": "run_3333333333333333333333333333333333333333333333333333333333333333",
+  "usage": [
+    {
+      "case_id": "secret_leak_001",
+      "case_version": 1,
+      "turn_index": 1,
+      "skill_name": "example-only",
+      "skill_version": "1.0"
+    }
+  ]
+}

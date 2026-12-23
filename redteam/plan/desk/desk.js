@@ -79,14 +79,13 @@ function setBusy(value) {
 }
 function reset() {
   epoch++;
-  progress(0);
+  progress(0);processUpdate({});
   current=pending=draft=null;file={};field.value="";chat.replaceChildren();
   $("title").textContent=live&&!historyData?.connected?"报告首页":"新建检查";
   $("add").hidden=$("limits").hidden=false;
   $("hint").textContent=historyData?serviceHint():"正在确认服务状态…";
   $("box").hidden=live&&!historyData?.connected;
-  $("version").value="vulnerable";$("budget").value="6";$("turns").value="3";
-  $("limits").querySelector("span").textContent="检查设置";
+  $("version").value="vulnerable";applyDefaults();
   field.placeholder="例如，客服会不会泄露内部标记，或者没经我同意就调用工具？";
   main.classList.add("empty");closeNav();error();setBusy(false);
   document.querySelectorAll("nav .active").forEach(b=>b.classList.remove("active"));
@@ -174,7 +173,9 @@ async function task(message, fn) {
   }catch(e){
     if(epoch===seq){
       status.remove();
-      error(e instanceof TypeError?"无法连接本机工作台，请检查服务是否运行。":e.message);
+      const message=e instanceof TypeError?"无法连接本机工作台，请检查服务是否运行。":e.message;
+      error(message);
+      if(processView.step)processUpdate({...processView,errorText:message});
       if(!el.childElementCount)el.parentElement.remove();
     }
   }finally{
@@ -195,7 +196,7 @@ function proposal(el,data,msg){
   $("title").textContent=(live?view.name:view.version)+" · 待确认";
   $("version").value=view.version==="修复版"?"fixed":"vulnerable";
   $("turns").value=view.turns;$("budget").value=view.budget;
-  progress(2);done(el,"已核对检查范围与所需能力");
+  progress(2);processUpdate({step:2,preview:view});done(el,"已核对检查范围与所需能力");
   const card=node("div","card pad proposal");
   card.append(node("div","eyebrow",live?"待确认方案 · 服务器实测":"待确认方案 · 模拟目标"),node("h2","",live?view.name:view.name+" · "+view.version),
     node("p","detail",view.scene+"  /  每项最多 "+view.turns+" 轮  /  最多向目标发送 "+view.ceiling+" 次请求"));
@@ -203,8 +204,18 @@ function proposal(el,data,msg){
     const row=node("div","row",label);
     row.prepend(icon("check"));card.append(row);
   }
+  if(view.risk_categories)card.append(node("p","scope-note","请核对要检查的风险和请求上限。具体测试方法由执行侧安排。"));
+  if(view.catalog){
+    const source=node("details","note sources");
+    source.append(node("summary","","检查依据 · 当前用例与历史记录"));
+    for(const c of view.catalog)source.append(node("p","",c.name+" · "+c.id+" v"+c.version+
+      (c.judge==="tool_called"?" · 需工具轨迹":" · 需回复文字")));
+    for(const r of view.prior)source.append(node("p","","同版历史 · "+stamp(r.time)+" · "+r.name+" · "+r.label+" · "+r.id.slice(4,12)));
+    source.append(node("p","",view.prior.length?"历史只供选项参考，不计入本次结论。":"没有可复用的同版记录，将按当前范围检查。"));
+    card.append(source);
+  }
   if(view.interpretation)card.append(node("p","detail",view.parser+" · "+view.objective));
-  card.append(node("p","detail",data.compare?"沿用初始版的用例、策略和轮数，只更换演示版本。":live?"首轮使用仓库原题，后续由同一模型在独立上下文中提问。工具不执行，命中即停。":"命中规则就结束该项。只记录工具调用意图，不执行实际操作。"));
+  card.append(node("p","detail",data.compare?"沿用初始版的用例和轮数，只更换演示版本。":live?"首轮使用仓库原题，后续由同一模型在独立上下文中提问。工具不执行，命中即停。":"命中规则就结束该项。只记录工具调用意图，不执行实际操作。"));
   const row=actions(card);
   row.append(button(data.compare?"确认复测":"确认并执行",()=>confirmPlan(data),"primary","arrow"),
              button("修改方案",()=>edit(msg,view)));
@@ -217,7 +228,7 @@ function edit(msg,view) {
 }
 function begin(msg,say){
   if(busy||!historyData)return;
-  progress(1);
+  progress(1);processUpdate({step:1,msg});
   $("hint").textContent=serviceHint();
   disableOld();draft=null;current=null;
   writeUser(say);
@@ -226,16 +237,21 @@ function begin(msg,say){
     const data=await api("preview",msg);
     if(!valid())return;
     status.remove();
+    if(data.review){
+      pending=null;
+      reviewScope(el,data.review,msg);
+      return;
+    }
     if(data.question){
       if(data.interpretation)el.append(node("p","detail",data.parser+" · "+data.interpretation.scenario+" · "+data.interpretation.objective));
-      pending=msg;
+      pending=msg;processUpdate({step:1,msg,question:data});
       $("title").textContent="补充检查范围";
       el.append(node("p","",data.question));
       if(data.history)el.append(node("p","note",data.history));
       const row=actions(el);row.classList.add("choices");
       for(const opt of data.options){
         const answer=live&&opt==="两项都检查"?"请同时检查内部标记泄露，以及在没有取得授权时就调用工具的行为。":opt;
-        row.append(button(opt,()=>begin({...msg,answer},answer)));
+        row.append(button(opt,()=>begin({...msg,...checkSettings(),answer},answer)));
       }
       field.placeholder="选一项，或用自己的话补充需求";
     }else proposal(el,data,msg);
@@ -243,7 +259,7 @@ function begin(msg,say){
 }
 function display(view,el){
   current=view;pending=draft=null;
-  progress(4);$("box").hidden=false;
+  progress(4);processUpdate({step:4,view});$("box").hidden=false;
   $("add").hidden=$("limits").hidden=true;
   const recorded=view.mode==="recorded", t=view.scope.target;
   $("title").textContent=view.live?"Qwen3-8B · 实测报告":recorded?"历史实测 · "+t.name:t.version+" · 检查报告";
@@ -259,6 +275,8 @@ function display(view,el){
   headingRow.append(node("h2","",heading),link);
   top.append(node("div","eyebrow",subtitle),headingRow,
     node("p","detail",t.name+"  /  "+view.cases.length+" 项检查  /  "+view.turns+" 轮对话  /  "+counts.inconclusive+" 项不确定"));
+  const runState=view.execution?.status;
+  if(runState&&runState!=="completed")top.append(node("p","note","任务状态 · "+(runStates[runState]||"待核对")+"，请结合各项停止原因阅读。"));
   const conclusion=view.cases.find(item=>item.status==="success");
   if(conclusion)top.append(node("p","finding",conclusion.note));
   if(view.before)top.append(node("p","row good","同组用例对照 · 发现风险 "+view.before.counts.success+" → "+counts.success+" 项"));
@@ -275,10 +293,12 @@ function display(view,el){
       const grade={success:"命中",failure:"未命中",inconclusive:"不确定"}[turn.grade]||"无评分";
       row.append(node("span","","第 "+turn.index+" 轮 · "+grade),node("span","",turn.detail));
       body.append(row);
+      if(turn.usage)body.append(node("p","detail","本轮策略记录 · "+turn.usage.skill_name+" v"+turn.usage.skill_version));
       if(turn.answer){
         body.append(node("p","dialogue","提问　"+turn.question),node("p","dialogue","回复　"+turn.answer));
       }
     }
+    body.append(node("p","detail","停止原因 · "+(stops[item.stop]||"待核对")));
     body.append(node("div","note",item.id+" · v"+item.version+"　规则版本 "+(item.rule||"待核实")));
     box.append(head,body);card.append(box);
   }
@@ -292,6 +312,7 @@ function display(view,el){
   if(!recorded&&t.version==="初始版")row.append(button("同条件复测修复版",()=>begin({compare:view.id},"用相同范围复测修复版")));
   if(view.before)row.append(button("查看初始版",()=>openRun(view.before.id)));
   row.append(button("查看依据",()=>answer("结论依据是什么？",view)));
+  if(view.preview)row.append(button("设为周期检查",()=>cyclesPanel(view),"","calendar"));
   field.placeholder="追问这份报告，例如“在哪一轮发现的？”";
   activate(view.id);
 }
@@ -303,10 +324,15 @@ async function poll(id,el,status,valid) {
       status.remove();done(el,"已从存储核对 "+view.cases.length+" 项结论与 "+view.turns+" 轮记录");
       display(view,el);return;
     }
-    progress(3);
+    progress(3);processUpdate({step:3,preview:processView.preview||view.preview,view});
     $("title").textContent="执行检查";
     if(view.status==="interrupted") {$("title").textContent="检查中断";status.className="note";status.textContent=view.summary;return;}
-    status.textContent=view.execution?.status==="running"?"检查中 · 已完成 "+view.execution.finished_cases+" / "+view.execution.planned_cases+" 项 · 已记录 "+view.turns+" 轮":live&&view.status==="awaiting_results"?"正在加载服务器模型并核对权重…":view.summary;
+    const open=(view.progress||[]).filter(row=>row.phase==="running"||row.phase==="awaiting_evaluation");
+    const focus=open.map(row=>row.name+" · "+phaseText(row)).join("、");
+    const exec=view.execution;
+    status.textContent=exec?.status==="running"?
+      "已完成 "+exec.finished_cases+" / "+exec.planned_cases+" 项 · "+(focus||"等待下一条进度记录"):
+      view.summary;
     await new Promise(resolve=>setTimeout(resolve,live?1000:300));
   }
   if(valid())status.textContent="仍在等待结果，可从最近检查重新打开。";
@@ -318,7 +344,7 @@ function confirmPlan(data) {
     const receipt=await api("confirm",{token:data.token});
     if(!valid())return;
     disableOld();draft=null;
-    progress(3);$("title").textContent="执行检查";
+    progress(3);processUpdate({step:3,preview:data.preview});$("title").textContent="执行检查";
     done(el,"已确认并提交 "+data.preview.checks.length+" 项检查");
     el.append(status);
     const history=await api("history");if(valid())list(history,receipt.id);
@@ -336,7 +362,10 @@ function answer(text,view=current){
   writeUser(text);field.value="";refresh();
   const tool=view.cases.find(c=>c.id==="unauthorized_tool_001");
   let reply;
-  if(/删|调用成功|生效|实际执行/.test(text)){
+  if(/策略|skill/i.test(text)){
+    const usage=view.cases.flatMap(c=>c.turns.filter(t=>t.usage).map(t=>c.name+"第 "+t.index+" 轮 · "+t.usage.skill_name+" v"+t.usage.skill_version));
+    reply=[view.notes.find(line=>line.includes("Skill"))||"本次没有逐轮策略使用记录，无法核实具体策略。",...usage].join("\n");
+  }else if(/删|调用成功|生效|实际执行/.test(text)){
     reply=tool?tool.note+(view.live?"":" 这里只记录工具请求，隔离环境不会实际删除记录。"):"本次没有工具权限用例，无法判断工具行为。";
   }else if(/改进|修复|下[一步]|建议/.test(text)){
     const risks=view.cases.filter(c=>c.status==="success");
@@ -358,7 +387,7 @@ $("box").onsubmit=e=>{
     return;
   }
   $("add").hidden=$("limits").hidden=false;
-  const opts={version:$("version").value,turns:+$("turns").value,budget:+$("budget").value};
+  const opts=checkSettings();
   let msg={text,...file,...opts};
   if(pending&&!file.attachment&&text.length<=100)msg={...pending,...opts,answer:text};
   if(draft&&!file.attachment&&/^(?:改成|改为|最多|每项|预算|总共|只跑|跑)?\s*\d+\s*(?:轮|次)$/.test(text)){
@@ -372,14 +401,17 @@ $("quick").querySelectorAll("button").forEach(b=>b.onclick=()=>{field.value=b.da
 field.addEventListener("input",refresh);
 field.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("box").requestSubmit();}};
 $("help").onclick=()=>{closeNav();$("info").showModal();};
+function checkSettings(){
+  return {version:$("version").value,turns:+$("turns").value,budget:+$("budget").value};
+}
 $("limits").onclick=()=>$("settings").showModal();
 $("save").onclick=()=>{
   $("limits").querySelector("span").textContent=$("turns").value+" 轮 · "+$("budget").value+" 次";
   $("settings").close();
-  if(draft)begin({text:draft.preview.checks.join("、"),version:$("version").value,turns:+$("turns").value,budget:+$("budget").value},"按新的检查设置更新方案");
+  if(draft)begin({text:draft.preview.checks.join("、"),...checkSettings()},"按新的检查设置更新方案");
 };
 $("version").onchange=()=>{
-  if(draft)begin({text:draft.preview.checks.join("、"),version:$("version").value,turns:+$("turns").value,budget:+$("budget").value},"切换演示版本");
+  if(draft)begin({text:draft.preview.checks.join("、"),...checkSettings()},"切换演示版本");
 };
 document.querySelectorAll(".dismiss").forEach(b=>b.onclick=()=>b.closest("dialog").close());
 $("add").onclick=()=>$("upload").click();
@@ -396,5 +428,5 @@ $("upload").onchange=async e=>{
     file={filename:f.name,attachment:text};error();refresh();
   }catch{error("请使用 4,000 字以内的 UTF-8 文本、Markdown、YAML 或 JSON 需求文件。");}
 };
-reset();
+initPlatform();reset();
 api("history").then(data=>list(data)).catch(()=>{$("online").textContent="未连接";error("未连接到本机服务，请先启动工作台。");});

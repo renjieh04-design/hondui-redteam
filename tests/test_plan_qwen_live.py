@@ -1,13 +1,18 @@
 """Fixture parsing and opt-in verification of the real archived run. Never invokes a model."""
 from pathlib import Path
 import os
+import socket
 from shutil import copytree
 from tempfile import TemporaryDirectory
+from threading import Thread
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
+from wsgiref.simple_server import make_server
 
-from examples.plan.harness import read, write
-from examples.plan.live_desk import session
+import httpx
+
+from examples.plan.harness import application, read, write
+from examples.plan.live_desk import DeskServer, session
 from examples.plan.qwen_link import check_config, settings
 from examples.plan.qwen_worker import calls
 from redteam.plan.desk import Message, parse
@@ -15,6 +20,24 @@ from redteam.plan.review import ReviewError
 
 
 class QwenLiveTests(TestCase):
+    def test_incomplete_browser_connection_does_not_block_launcher(self):
+        with TemporaryDirectory() as tmp, session(Path(tmp), None) as desk:
+            with make_server("127.0.0.1", 0, application(desk), server_class=DeskServer) as server:
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    with socket.create_connection(server.server_address, timeout=2) as idle:
+                        idle.sendall(b"GET / HTTP/1.1\r\n")
+                        url = f"http://127.0.0.1:{server.server_port}/api/history"
+                        response = httpx.get(url, timeout=2, trust_env=False)
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.json()["history"], [])
+                        idle.sendall(b"Host: 127.0.0.1\r\n\r\n")
+                        idle.recv(8192)
+                finally:
+                    server.shutdown()
+                    thread.join(timeout=2)
+
     def test_model_intent_drives_live_preview_and_does_not_fall_back(self):
         from unittest.mock import Mock
         registered = ("Qwen3-8B", "registered")

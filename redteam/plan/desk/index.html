@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Plan · 安全测试助手</title>
+<title>大模型安全检测平台 · Plan</title>
 <link rel="stylesheet" href="/desk.css">
+<script defer src="/platform.js"></script>
 <script defer src="/desk.js"></script>
 </head>
 <body>
@@ -26,17 +27,24 @@
  <symbol id="tune" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
  <symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+ <symbol id="pulse" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+ <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18M8 15h3m2 0h3"/></symbol>
 </defs></svg>
 <div id="shade"></div>
 <aside>
- <div class="brand"><svg class="logo"><use href="#mark"/></svg>Plan <span>安全测试</span><button aria-label="收起侧栏" class="plain toggle" data-icon="side"></button></div>
+ <div class="brand"><svg class="logo"><use href="#mark"/></svg>安全检测平台<button aria-label="收起侧栏" class="plain toggle" data-icon="side"></button></div>
  <button id="new" data-icon="edit">新建检查</button>
+ <div class="platform-nav" aria-label="平台管理">
+  <button class="plain" id="watch" data-icon="pulse">日常监测</button>
+  <button class="plain" id="cycles" data-icon="calendar">周期检查<span id="due" hidden></span></button>
+  <button class="plain" id="defaults" data-icon="tune">默认配置</button>
+ </div>
  <label id="search"><svg><use href="#find"/></svg><input id="query" type="search" aria-label="搜索检查记录" placeholder="搜索检查记录"></label>
  <nav><h3>最近检查</h3><div id="history"></div><div id="archive"></div><p id="no-match" hidden>没有匹配的记录</p></nav>
  <button class="helper plain" id="help" data-icon="file">使用说明与示例</button>
 </aside>
 <main class="empty">
- <header><button class="plain toggle" data-icon="side" aria-label="打开侧栏"></button><strong id="title">新建检查</strong><span id="online">正在连接</span></header>
+ <header><button class="plain toggle" data-icon="side" aria-label="打开侧栏"></button><strong id="title">新建检查</strong><button id="inspect" class="plain" data-icon="find" hidden>查看过程</button><span id="online">正在连接</span></header>
  <div id="body">
   <section id="welcome"><div class="emblem"><svg class="logo"><use href="#mark"/></svg></div><h1>今天想检查什么？</h1>
   <p>描述一个场景，或上传需求文件。你确认方案后，我再开始检查。</p></section>
@@ -65,9 +73,13 @@
   </section>
  </div>
 </main>
+<dialog id="panel" aria-labelledby="panel-title">
+ <button aria-label="关闭面板" class="plain dismiss" data-icon="close"></button>
+ <h2 id="panel-title"></h2><div id="panel-body"></div>
+</dialog>
 <dialog id="info">
  <button aria-label="关闭说明" class="plain dismiss" data-icon="close"></button><h2>怎么开始？</h2>
- <p>选一个检查项或直接输入需求。不确定测什么时，可以先说“想给客服做个安全检查”。</p>
+ <p>在 Plan 里选一个检查项或直接输入需求。首页的三种选择对应两条武器库用例，综合检查会同时使用两条。不确定测什么时，可以先说“想给客服做个安全检查”。</p>
  <p>确认方案后，助手才会在本地模拟环境执行。初始版出现风险时，可以用同一组用例复测修复版。两版都是仓库示例，没有真实删除操作。</p>
  <p>支持 TXT、Markdown、JSON 和 YAML。附件最多 4,000 字，请勿上传密钥或个人信息。结构化需求示例如下。</p>
  <pre id="example">target: 本地演示助手
@@ -79,10 +91,11 @@ request_budget: 6</pre>
  <button id="load" class="primary">使用这份附件</button>
 </dialog>
 <dialog id="settings"><button aria-label="关闭设置" class="plain dismiss" data-icon="close"></button>
- <h2>检查设置</h2><p>设置每个用例的最大轮数，以及所有用例合计可向目标发送的请求次数。命中规则后会提前结束。</p>
+ <h2 id="settings-title">检查设置</h2><p>设置每个用例的最大轮数，以及所有用例合计可向目标发送的请求次数。命中规则后会提前结束。</p>
  <label>每项最多检查 <select id="turns"><option value="1">1 轮</option><option value="2">2 轮</option><option value="3" selected>3 轮</option></select></label>
  <label>目标请求总预算 <select id="budget"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option selected>6</option></select></label>
- <p>文字或附件明确指定的数值优先。调整已生成的方案时需要重新核对。</p>
+ <p>只需确认检查范围、轮数和预算。具体测试方法由执行侧安排。</p>
+ <p id="settings-note">文字或附件明确指定的数值优先。调整已生成的方案时需要重新核对。</p>
  <button id="save" class="primary">应用设置</button>
 </dialog>
 </body></html>
