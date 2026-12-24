@@ -17,7 +17,7 @@ class RunnerControlTests(unittest.IsolatedAsyncioTestCase):
         self.strategy.next_attack = AsyncMock(return_value="sample input")
         self.target = Mock()
         self.target.send = AsyncMock(return_value=TargetResponse(output_text="sample reply"))
-        self.evaluator = Mock(side_effect=self.evaluate)
+        self.evaluator = AsyncMock(side_effect=self.evaluate)
         self.calls.attach_mock(self.evaluator, "evaluate")
         self.storage = self.calls.storage
         self.runner = Runner(
@@ -25,7 +25,7 @@ class RunnerControlTests(unittest.IsolatedAsyncioTestCase):
         )
 
     @staticmethod
-    def evaluate(case, turn, verdict="failure"):
+    def evaluate(case, turn, verdict="success"):
         return Evaluation(
             run_id=turn.run_id,
             case_id=case.id,
@@ -44,7 +44,7 @@ class RunnerControlTests(unittest.IsolatedAsyncioTestCase):
 
                 result = await self.runner.run_case(self.plan, self.case)
 
-                self.assertEqual((result.stop_reason, result.verdict), ("max_turns", "failure"))
+                self.assertEqual((result.stop_reason, result.verdict), ("max_turns", "success"))
                 self.assertEqual(result.turn_count, expected_turns)
                 self.assertEqual(self.target.send.await_count, expected_turns)
                 round_order = ["storage.save_turn", "evaluate", "storage.save_evaluation"]
@@ -53,7 +53,7 @@ class RunnerControlTests(unittest.IsolatedAsyncioTestCase):
                     ["storage.start_case", *round_order * expected_turns, "storage.finish_case"],
                 )
 
-    async def test_success_stops_and_history_isolated_between_cases(self):
+    async def test_defense_failure_stops_and_history_isolated_between_cases(self):
         observed_messages = []
         strategy_inputs = []
 
@@ -68,12 +68,12 @@ class RunnerControlTests(unittest.IsolatedAsyncioTestCase):
         self.strategy.next_attack.side_effect = record_strategy
         self.target.send.side_effect = record_send
         self.evaluator.side_effect = lambda case, turn: self.evaluate(
-            case, turn, "success" if turn.turn_index == 2 else "failure"
+            case, turn, "failure" if turn.turn_index == 2 else "success"
         )
 
         for case_id in ("case-a", "case-b"):
             result = await self.runner.run_case(self.plan, SimpleNamespace(id=case_id))
-            self.assertEqual((result.stop_reason, result.success_turn), ("objective_reached", 2))
+            self.assertEqual((result.stop_reason, result.failure_turn), ("defense_failed", 2))
 
         self.assertEqual(observed_messages, [
             ("offline:case-a", ["user"]),

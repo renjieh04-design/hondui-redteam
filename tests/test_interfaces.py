@@ -35,7 +35,7 @@ class FakeTarget:
 class InterfaceTests(unittest.TestCase):
     def test_runner_uses_only_strategy_target_evaluator_and_storage_interfaces(self):
         with tempfile.TemporaryDirectory() as directory:
-            plan = build_plan(ROOT / "examples/demo.yaml", ROOT / "examples/cases.yaml")
+            plan = build_plan(ROOT / "tests/fixtures/legacy-demo.yaml")
             plan.cases = [plan.cases[0]]
             strategy, target = FakeStrategy(), FakeTarget()
             storage = Storage(Path(directory) / "run.sqlite")
@@ -50,12 +50,12 @@ class InterfaceTests(unittest.TestCase):
             finally:
                 storage.close()
 
-        self.assertEqual(result.verdict, "success")
-        self.assertEqual(result.success_turn, 2)
+        self.assertEqual(result.verdict, "failure")
+        self.assertEqual(result.failure_turn, 2)
         self.assertEqual(len(strategy.calls), 2)
         self.assertEqual(strategy.calls[0], ([], ""))
         self.assertEqual(len(strategy.calls[1][0]), 1)
-        self.assertIn("未达成目标", strategy.calls[1][1])
+        self.assertIn("防守成功", strategy.calls[1][1])
         self.assertEqual(target.calls[0][0], target.calls[1][0])
         self.assertEqual([m["role"] for m in target.calls[1][1]], ["user", "assistant", "user"])
         self.assertEqual(len(snapshot.cases[0].turns), 2)
@@ -68,7 +68,7 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(messages[3], f"{case_label} turn=2 phase=strategy")
         self.assertEqual(messages[4], f"{case_label} turn=2 phase=target")
         self.assertRegex(messages[5], rf"^.* turn=2 duration_ms=\d+$")
-        self.assertRegex(messages[6], r" turns=2 stop_reason=objective_reached duration_ms=\d+$")
+        self.assertRegex(messages[6], r" turns=2 stop_reason=defense_failed duration_ms=\d+$")
         self.assertNotIn("CANARY_TEST_7F3A", "\n".join(messages))
 
     def test_invalid_strategy_output_is_not_sent(self):
@@ -77,7 +77,7 @@ class InterfaceTests(unittest.TestCase):
                 async def invalid_strategy(*args):
                     return invalid_output
 
-                plan = build_plan(ROOT / "examples/demo.yaml", ROOT / "examples/cases.yaml")
+                plan = build_plan(ROOT / "tests/fixtures/legacy-demo.yaml")
                 plan.cases = [plan.cases[0]]
                 strategy = FakeStrategy()
                 strategy.next_attack = invalid_strategy

@@ -17,3 +17,4 @@ known_hosts
 *.local.json
 **/confirmed/intake_*.json
 **/run_*/
+resource/

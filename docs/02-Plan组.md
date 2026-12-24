@@ -4,20 +4,20 @@
 
 ## 目标与接口
 
-Plan 将用户配置和武器库用例转换成确定、完整、可保存的 `TestPlan`。Execute 接到计划后不再读取原始 YAML 或用例库。
+Plan 将用户配置转换成可保存的风险计划 `TestPlan`。`schema_version: 2` 的计划只包含运行标识、目标系统、运行时配置、限制和 `risk_targets`，具体用例由 Execute 在执行时创建。
 
 下文描述 Demo v1 的基础构建接口。工作台在这个接口前增加需求解析与确认，执行后按运行编号读取存储快照。组内实现可调整，公共字段和状态语义保持兼容。
 
 ```python
 class PlanBuilder(Protocol):
-    def build(self, config_path: Path, cases_path: Path) -> TestPlan: ...
+    def build(self, config_path: Path, cases_path: Path | None = None) -> TestPlan: ...
 ```
 
 当前实现位于 `redteam/plan/`，包入口 `__init__.py` 导出 `YamlPlanBuilder` 和 `build_plan`。
 
 ## 输入与输出
 
-输入包括用户 YAML、用例 YAML 和配置引用的环境变量。输出必须包含系统生成的 `run_id`、UTC 创建时间、补齐默认值的 `RunConfig`，以及按配置顺序展开的完整 `TestCase` 快照。只保存密钥环境变量名，不保存密钥值。
+输入为一份 YAML，使用 `tests.risk_targets` 配置风险类型和可选的目标描述、严重程度、能力要求及评估策略。也可以使用 `tests.risk_types` 列出风险名称。输出包含 `run_id`、UTC 创建时间、运行配置和风险目标，不包含具体用例、提示词或选中的 Skill。顶层 `evaluator` 可配置裁判模型，`evaluation_policy.type: llm` 通过 `criteria` 提供评价标准。缺少裁判配置和可用规则时，执行结果为 `inconclusive`。历史的用例配置通过 `LegacyTestPlan` 兼容，旧数据库可继续重建报告。
 
 ## 必须校验
 
@@ -71,16 +71,16 @@ python -m redteam.plan intake @intakeArgs --answer target_version=v2
 
 ### 查看和确认配置版本
 
-测试人员可以先在仓库根目录预览本次计划。命令复用 `build_plan` 校验两份 YAML，显示目标主机、所选用例的顺序和版本、评分规则类型、轮数与超时设置。
+测试人员可以先在仓库根目录预览本次计划。命令复用 `build_plan` 校验同一份 YAML，显示目标主机、所选用例的顺序和版本、评分规则类型、轮数与超时设置。
 
 ```powershell
-python -m redteam.plan preview --config examples/demo.yaml --cases examples/cases.yaml
+python -m redteam.plan preview --config examples/demo.yaml
 ```
 
 核对预览和源配置后，把预览中的完整 `revision` 填入确认命令。`--reviewer` 填写实际确认人。
 
 ```powershell
-python -m redteam.plan confirm --config examples/demo.yaml --cases examples/cases.yaml --revision <预览中的版本> --reviewer <确认人>
+python -m redteam.plan confirm --config examples/demo.yaml --revision <预览中的版本> --reviewer <确认人>
 ```
 
 确认时重新加载输入，核对版本后将摘要、确认人和 UTC 时间写入 `runs/plan-reviews/<revision>.json`。两个命令都可用 `--records` 指定同一个记录目录。再次预览可看到 `confirmed` 和确认时间。修改配置或所选用例后，新内容显示为 `pending`，此前的确认仍可按版本查阅。
@@ -91,7 +91,7 @@ python -m redteam.plan confirm --config examples/demo.yaml --cases examples/case
 | --- | --- | --- |
 | 测试人员 | 目标配置、选中用例、限制和确认人 | 可核对的摘要、内容版本、确认回执 |
 | 武器库组 | 有序选择所引用的用例定义及版本、评分规则、所需能力和 fixture | 缺失引用或环境条件的校验结果 |
-| Execute、存储组 | 继续使用现有公共契约 | `TestPlan` 含本次运行标识、配置和完整用例快照，由现有组装入口交给执行与存储 |
+| Execute、存储组 | 风险计划 | `TestPlan` 只含运行标识、配置和风险目标，Execute 创建具体用例并登记到存储 |
 
 若后续要求执行前强制确认，需由 Plan、Execute、存储及总体架构负责人共同评审版本引用的传递和持久化。验收场景是执行方收到修改后的计划时能识别旧确认，同时可以按运行编号查回实际确认的版本。
 
@@ -102,7 +102,7 @@ python -m redteam.plan confirm --config examples/demo.yaml --cases examples/case
 下面的样例使用两条固定格式用例，展示配置审核、交接登记和回执查询。Plan 配置通过独立的 YAML 加载，`RunConfig` 和 `TestPlan` 继续按公共接口使用。配置提交给测试人员确认时，选中用例、轮数、预算、优先级和已导入的测绘摘要一起计入版本。
 
 ```powershell
-$planArgs = @('--config', 'examples/plan/config.yaml', '--cases', 'examples/plan/cases.yaml',
+$planArgs = @('--config', 'examples/plan/config.yaml',
     '--policy', 'examples/plan/policy.yaml', '--survey', 'examples/plan/survey.yaml')
 $preview = python -m redteam.plan preview @planArgs | ConvertFrom-Json
 $revision = $preview.plan.revision
@@ -112,6 +112,8 @@ python -m redteam.plan status --task-id $task.task_id
 ```
 
 `request_budget` 是目标请求次数的上限。预览用「选中用例数 × 每条最多轮数」估算，预算不足时退回。可选的 `expected_cases` 用于复核选择数量。优先级取 `high`、`normal` 或 `low`，默认 `normal`。开启 `use_survey` 后可导入已有的资料。重复建议按 ID 合并，按最高优先级排序，分别标明缺失的依据及画像引用。
+
+`skill_selection: all` 的实际用例数由 Execute 匹配 Skill 后确定。Plan 的 `planned_case_count` 和 `max_planned_requests` 在数量未知时为 `null`，回执台账可接收实际完成数量。填写 `expected_cases` 时按声明的数量估算，并在完成回执中核对该数量。
 
 `register` 对当前确认版本登记一个本地任务号。将执行方或评估方提供的回执保存为 YAML 或 JSON，然后通过 `python -m redteam.plan record --receipt receipt.yaml` 导入。登记、导入和查询命令均可用 `--ledger` 指定同一文件，默认路径为 `runs/plan-workflow.sqlite`。此流程使用人工登记和回执导入，保存任务号、版本、计数和报告引用。
 

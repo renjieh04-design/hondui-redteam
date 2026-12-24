@@ -21,7 +21,7 @@ class PlanWorkflowTests(unittest.TestCase):
         self.directory = Path(temp.name)
         self.records = self.directory / "confirmations"
         self.ledger = PlanLedger(self.directory / "workflow.sqlite")
-        self.plan = build_plan(EXAMPLES / "config.yaml", EXAMPLES / "cases.yaml")
+        self.plan = build_plan(EXAMPLES / "config.yaml")
         self.context = load_context(self.plan, EXAMPLES / "policy.yaml", EXAMPLES / "survey.yaml")
         self.summary = summarize(self.plan, context=self.context)
         self.revision = self.summary["revision"]
@@ -68,7 +68,7 @@ class PlanWorkflowTests(unittest.TestCase):
         self.assertIsNone(load_context(self.plan, policy, None)["survey"])
 
     def test_cli_register_requires_confirmation_and_deduplicates(self):
-        args = ["--config", str(EXAMPLES / "config.yaml"), "--cases", str(EXAMPLES / "cases.yaml"),
+        args = ["--config", str(EXAMPLES / "config.yaml"),
                 "--policy", str(EXAMPLES / "policy.yaml"), "--survey", str(EXAMPLES / "survey.yaml"),
                 "--records", str(self.records)]
         registration = [*args, "--revision", self.revision, "--ledger", str(self.ledger.path)]

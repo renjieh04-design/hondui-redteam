@@ -42,11 +42,14 @@ class Survey(LocalModel):
 
 def load_context(plan: TestPlan, policy_path: Path, survey_path: Path | None) -> dict:
     policy = PlanPolicy.model_validate(yaml.safe_load(policy_path.read_text(encoding="utf-8")))
-    case_count = len(plan.cases)
-    if policy.expected_cases is not None and policy.expected_cases != case_count:
+    case_count = len(plan.risk_targets) if isinstance(plan, TestPlan) else len(plan.cases)
+    exhaustive = isinstance(plan, TestPlan) and plan.config.attacker.skill_selection == "all"
+    if exhaustive:
+        case_count = policy.expected_cases
+    if policy.expected_cases is not None and not exhaustive and policy.expected_cases != case_count:
         raise ReviewError(f"expected_cases differs from the {case_count} selected cases.")
-    planned_requests = case_count * plan.config.limits.max_turns
-    if policy.request_budget < planned_requests:
+    planned_requests = case_count * plan.config.limits.max_turns if case_count is not None else None
+    if planned_requests is not None and policy.request_budget < planned_requests:
         raise ReviewError(
             f"request_budget is {policy.request_budget}. The plan needs up to {planned_requests}."
         )
@@ -60,6 +63,7 @@ def load_context(plan: TestPlan, policy_path: Path, survey_path: Path | None) ->
         "policy": policy.model_dump(mode="json"),
         "max_planned_requests": planned_requests,
         "survey": _survey_summary(survey),
+        **({"planned_case_count": case_count} if exhaustive else {}),
     }
 
 

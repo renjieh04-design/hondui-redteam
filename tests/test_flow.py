@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class FlowTests(unittest.TestCase):
     def plan(self, directory):
-        plan = build_plan(ROOT / "examples/demo.yaml", ROOT / "examples/cases.yaml")
+        plan = build_plan(ROOT / "tests/fixtures/legacy-demo.yaml")
         plan.config.output_dir = directory
         return plan
 
@@ -30,7 +30,7 @@ class FlowTests(unittest.TestCase):
                 Limits(max_turns=value)
 
     def test_real_http_multiturn_and_report_rebuild(self):
-        for mode, expected, turns in [("vulnerable", "success", 2), ("fixed", "failure", 4)]:
+        for mode, expected, turns in [("vulnerable", "failure", 2), ("fixed", "success", 4)]:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 server = make_server(0, mode)
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -81,7 +81,7 @@ class FlowTests(unittest.TestCase):
                 storage.finish_run(plan.run_id, "completed")
                 storage.close()
                 report = JsonHtmlReportGenerator(Storage).generate(Path(directory) / "run.sqlite", plan.run_id, Path(directory))
-                self.assertIsNone(report.summary["attack_success_rate"])
+                self.assertIsNone(report.summary["defense_success_rate"])
                 self.assertNotIn("<script>", (Path(directory) / "report.html").read_text(encoding="utf-8"))
 
 

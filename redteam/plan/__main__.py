@@ -99,7 +99,7 @@ def main() -> None:
     ui.add_argument("--intake-llama-cpp", action="store_true", help="Enable llama.cpp schema and non-thinking options")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--config", required=True, type=Path)
-    common.add_argument("--cases", required=True, type=Path)
+    common.add_argument("--cases", type=Path)
     common.add_argument("--records", type=Path, default=Path("runs/plan-reviews"))
     common.add_argument("--policy", type=Path)
     common.add_argument("--survey", type=Path)
