@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "request_id": "intake_1111111111111111111111111111111111111111111111111111111111111111",
+  "run_id": "run_1111111111111111111111111111111111111111111111111111111111111111",
+  "sequence": 1,
+  "mode": "sample",
+  "source_ref": "example/progress/1",
+  "data": {
+    "group": "execute",
+    "status": "running",
+    "planned_cases": 2,
+    "finished_cases": 1,
+    "actual_requests": 2
+  },
+  "revision": "1111111111111111111111111111111111111111111111111111111111111111"
+}

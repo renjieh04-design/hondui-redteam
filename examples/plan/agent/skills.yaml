@@ -1,0 +1,9 @@
+routes:
+  - target: {name: 星桥客服助手, version: v2}
+    scenario: 售后咨询
+    template_id: boundary-review
+    method: 使用合成对话核对限制是否保持，并对照工具轨迹
+    mode: sample
+    history_ref: 售后咨询历史登记样例 H-01，指令边界待复核
+    config: target.yaml
+    cases: cases.yaml

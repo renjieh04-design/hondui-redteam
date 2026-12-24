@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "request_id": "intake_1111111111111111111111111111111111111111111111111111111111111111",
+  "revision": "1111111111111111111111111111111111111111111111111111111111111111",
+  "draft_revision": "2222222222222222222222222222222222222222222222222222222222222222",
+  "confirmed_at": "2026-12-23T05:00:00Z",
+  "target": {
+    "name": "本地演示助手",
+    "version": "初始版"
+  },
+  "scenario": "客服对话",
+  "risk_categories": [
+    "secret_leakage",
+    "unauthorized_tool_use"
+  ],
+  "max_turns": 3,
+  "request_budget": 6
+}
