@@ -1,7 +1,7 @@
 "use strict";
 // This panel projects existing receipts. It never dispatches a run or grades a reply.
 const phases = ["明确需求","确认方案","执行检查","查看报告"];
-const stops = {objective_reached:"命中检查规则",max_turns:"达到轮数上限",case_timeout:"用例超时",
+const stops = {defense_failed:"命中检查规则",max_turns:"达到轮数上限",case_timeout:"用例超时",
   insufficient_evidence:"缺少证据",evaluation_error:"评估出错",execution_error:"执行出错"};
 const runStates = {running:"运行中",completed:"运行结束",failed:"运行失败",partial:"部分完成",
   budget_exhausted:"预算耗尽",cancelled:"已取消"};
@@ -95,10 +95,11 @@ function showProcess(){
   if(question)statusRow(input,"等待补充",question.question,"warn");
   if(material?.answer)statusRow(input,"补问记录","已按用户补充的范围重新解析");
   if(data?.catalog){
-    statusRow(plan,"武器库已匹配",data.catalog.length+" 条用例，已校验前置条件与目标能力");
+    if(data.plan_version===2)statusRow(plan,"范围已确认可用",data.catalog.length+" 类风险，执行时登记实际用例");
+    else statusRow(plan,"武器库已匹配",data.catalog.length+" 条用例，已校验前置条件与目标能力");
     for(const c of data.catalog){
       const label=c.judge==="tool_called"?"核对工具请求":"核对回复文字";
-      statusRow(plan,c.name,label+" · "+c.id+" v"+c.version);
+      statusRow(plan,c.name,label+" · "+(data.plan_version===2?c.category:c.id)+" v"+c.version);
     }
     statusRow(plan,"历史参考",data.prior.length?data.prior.map(r=>r.name+" · "+r.label+"（"+stamp(r.time)+"）").join(" / "):"没有匹配的已核验记录，本次独立检查");
     statusRow(plan,"请求预算","上限 "+data.ceiling+" 次，预算 "+data.budget+" 次");
@@ -113,6 +114,10 @@ function showProcess(){
   if(step>=3){
     const execution=view?.execution;
     statusRow(run,"执行状态",runStates[execution?.status]||view?.summary||"已提交，等待执行记录入库");
+    if(view?.plan_version===2&&execution?.registered_cases!=null){
+      statusRow(run,"实际覆盖","确认 "+view.risk_categories.length+" 类风险 · 已登记 "+execution.registered_cases+
+        " 条用例 · 待登记 "+execution.uncovered_risks.length+" 类");
+    }
     for(const c of view?.progress||[]){
       statusRow(run,c.name,phaseText(c)+" · 已存 "+c.turns+" 轮 / 收到 "+c.evaluated+" 条评估");
     }
@@ -136,7 +141,7 @@ async function watchPanel(){
     const flags=rows.filter(r=>r.state==="interrupted"||r.state==="unverified"||r.counts?.inconclusive||r.usage_warning);
     const stats=node("div","metrics");
     for(const [label,v] of [["近期任务",rows.length],["报告已出",ready.length],
-        ["有风险的报告",ready.filter(r=>r.counts.success).length],["需核对",flags.length]]){
+        ["有风险的报告",ready.filter(r=>r.counts.failure).length],["需核对",flags.length]]){
       const cell=node("div");cell.append(node("strong","",String(v)),node("small","",label));stats.append(cell);
     }
     root.replaceChildren(stats);
@@ -144,13 +149,13 @@ async function watchPanel(){
     if(!rows.length)root.append(node("p","note","还没有任务。确认第一份方案后再来查看。"));
     for(const r of rows){
       const c=r.counts;
-      const detail=c?((r.usage_warning?"策略记录待核对 · ":"")+"发现风险 "+c.success+" 项 · 未观察到 "+c.failure+" 项 · 不确定 "+c.inconclusive+" 项"):
+      const detail=c?((r.usage_warning?"策略记录待核对 · ":"")+"发现风险 "+c.failure+" 项 · 未观察到 "+c.success+" 项 · 不确定 "+c.inconclusive+" 项"):
         ({interrupted:"已中断，暂无完整报告",unverified:"记录无法核对",publishing:"报告核对中",
           awaiting_results:"等待入库",starting:"正在建立记录",partial_results:"等待后续记录"}[r.state]||"等待更新");
       const active=r.progress?.find(x=>x.active||x.phase==="awaiting_evaluation");
       const line=button("",()=>{$("panel").close();openRun(r.id);},"record");
       const title=r.title+" · "+r.target.split(" · ")[0]+" · "+stamp(r.time);
-      statusRow(line,title,(active?active.name+" · "+phaseText(active):detail)+(r.turns?" · "+r.turns+" 轮":""),c?.success?"warn":"");
+      statusRow(line,title,(active?active.name+" · "+phaseText(active):detail)+(r.turns?" · "+r.turns+" 轮":""),c?.failure?"warn":"");
       line.append(node("span","tag",runStates[r.run_state]||"待核对"));
       root.append(line);
     }

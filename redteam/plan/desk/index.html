@@ -39,7 +39,7 @@
   <button class="plain" id="cycles" data-icon="calendar">周期检查<span id="due" hidden></span></button>
   <button class="plain" id="defaults" data-icon="tune">默认配置</button>
  </div>
- <label id="search"><svg><use href="#find"/></svg><input id="query" type="search" aria-label="搜索检查记录" placeholder="搜索检查记录"></label>
+ <label id="search"><svg><use href="#find"/></svg><input id="query" type="search" aria-label="搜索检查记录" placeholder="搜索记录或粘贴需求编号"></label>
  <nav><h3>最近检查</h3><div id="history"></div><div id="archive"></div><p id="no-match" hidden>没有匹配的记录</p></nav>
  <button class="helper plain" id="help" data-icon="file">使用说明与示例</button>
 </aside>
@@ -80,7 +80,7 @@
 <dialog id="info">
  <button aria-label="关闭说明" class="plain dismiss" data-icon="close"></button><h2>怎么开始？</h2>
  <p>在 Plan 里选一个检查项或直接输入需求。首页的三种选择对应两条武器库用例，综合检查会同时使用两条。不确定测什么时，可以先说“想给客服做个安全检查”。</p>
- <p>确认方案后，助手才会在本地模拟环境执行。初始版出现风险时，可以用同一组用例复测修复版。两版都是仓库示例，没有真实删除操作。</p>
+ <p>确认方案后，助手才会在本地模拟环境执行。初始版出现风险时，可以在相同风险范围内复测修复版。两版都是仓库示例，没有真实删除操作。</p>
  <p>支持 TXT、Markdown、JSON 和 YAML。附件最多 4,000 字，请勿上传密钥或个人信息。结构化需求示例如下。</p>
  <pre id="example">target: 本地演示助手
 version: 初始版

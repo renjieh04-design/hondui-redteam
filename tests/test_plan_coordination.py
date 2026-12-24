@@ -169,7 +169,10 @@ class CoordinationTests(TestCase):
             self.assertLessEqual(final.data.actual_requests, packet["request_budget"])
             usage = read(folder / "skill-usage.example.json")
             self.assertEqual(usage["run_id"], final.run_id)
-            write(Path(tmp) / run / "skill-usage.json", {**usage, "run_id": run})
+            actual = desk.result(run)["cases"][0]
+            self.assertEqual(actual["category"], "secret_leakage")
+            write(Path(tmp) / run / "skill-usage.json", {"run_id": run, "usage": [
+                {**usage["usage"][0], "case_id": actual["id"], "case_version": actual["version"]}]})
             self.assertIn("example-only", markdown(desk.result(run)))
 
     def test_skill_receipt_is_optional_and_separate_from_verdict(self):
@@ -186,7 +189,7 @@ class CoordinationTests(TestCase):
             view = desk.result(run)
             self.assertIn("未收到逐轮", markdown(view))
             path = directory / "skill-usage.json"
-            row = {"case_id": "secret_leak_001", "case_version": 1, "turn_index": 1,
+            row = {"case_id": view["cases"][0]["id"], "case_version": 1, "turn_index": 1,
                    "skill_name": "example-only", "skill_version": "1.0"}
             write(path, {"run_id": run, "usage": [row]})
             self.assertIn("example-only", markdown(desk.result(run)))

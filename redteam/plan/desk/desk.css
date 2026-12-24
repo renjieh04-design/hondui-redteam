@@ -307,3 +307,8 @@ main:not(.empty) #box:has(#add[hidden]){display:flex;align-items:center;gap:10px
 @media(max-height:510px){aside{overflow-y:auto}nav{min-height:7rem}}
 
 .proposal .scope-note{padding:.6rem .85rem;background:#f4f7fd;border-radius:10px;font-size:.92em;overflow-wrap:anywhere}
+
+.request-tag {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:.5rem 0;color:var(--muted)}
+.request-tag code {overflow-wrap:anywhere;font-size:.82rem;user-select:all}
+.request-tag button {background:transparent;border:0;color:#2856c6;cursor:pointer;padding:4px;font-size:.86rem}
+.request-tag button:hover {text-decoration:underline}

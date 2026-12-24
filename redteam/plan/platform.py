@@ -65,3 +65,31 @@ def team_views(record, plan):
     }
     return {group: {**shared, "input": fields, "expected": expected, "to_confirm": pending}
             for group, (fields, expected, pending) in data.items()}
+
+
+def storage_link(record, view):
+    """Plan-side traceability export. Report contents and credentials stay out of the index."""
+    from .agent import execution_plan
+    from .exchange import execute_request
+
+    plan = execution_plan(record)
+    packet = execute_request(record)
+    if (view["status"] != "report_ready" or view["id"] != plan.run_id
+            or view["request_id"] != record["request_id"] or view["verdict_perspective"] != "defense"):
+        raise ReviewError("报告未就绪或编号与确认记录不符。")
+    return {
+        "schema_version": 1, "plan_schema_version": plan.schema_version,
+        "request_id": packet["request_id"], "revision": packet["revision"],
+        "draft_revision": packet["draft_revision"], "confirmed_at": packet["confirmed_at"],
+        "baseline": record["plan"].get("baseline"), "run_id": plan.run_id,
+        "mode": view["mode"], "risk_categories": packet["risk_categories"],
+        "execution": view["execution"], "verdict_perspective": "defense",
+        "report_ref": "user.md",
+        "cases": [
+            {"case_id": c["id"], "case_version": c["version"], "risk_type": c["category"],
+             "case_skill": c.get("case_skill"), "source_verdict": c["source_verdict"],
+             "judge_version": c["rule"], "evaluator_type": c["evaluator"], "verdict": c["status"], "stop_reason": c["stop"],
+             "turn_count": len(c["turns"]), "evidence_refs": c["refs"]}
+            for c in view["cases"]
+        ],
+    }

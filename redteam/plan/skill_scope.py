@@ -90,9 +90,24 @@ def check_scope(msg, fields, description, target, limit, budget):
             "catalog_entry": dict(asset) if asset else None, "reasons": reasons}
 
 
+def recorded_skill(entry):
+    """Verify case-level metadata. Do not infer a per-turn selection."""
+    case, result = entry.case, entry.result
+    registered = (case.skill_id, case.skill_version, case.skill_hash)
+    final = (result.skill_id, result.skill_version, result.skill_hash)
+    if not any(registered + final):
+        return None
+    if (registered != final or not _NAME.fullmatch(case.skill_id or "")
+            or not _VERSION.fullmatch(case.skill_version or "")
+            or not re.fullmatch(r"sha256:[0-9a-f]{64}", case.skill_hash or "")):
+        return {"verified": False}
+    return {"verified": True, "id": case.skill_id, "version": case.skill_version, "hash": case.skill_hash}
+
+
 def attach_usage(view, path):
     """Optional local handoff. Never turn a method sample into a finding."""
-    prefix = f"本次存档的对话策略配置为 {view['strategy_id']}。"
+    prefix = (f"本次存档的对话策略配置为 {view['strategy_id']}。"
+              if view.get("strategy_id") else "本次由执行组安排测试用例。")
     if not path.is_file():
         view["notes"].append(prefix + "未收到逐轮 Skill 使用记录。")
         return

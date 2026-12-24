@@ -464,7 +464,7 @@ function showPlan(candidate) {
   if (!candidate) return;
   const delivery = candidate.plan.delivery;
   el('planMethod').textContent = delivery ?
-    `${delivery.mode === 'sample' ? '模拟测试 · ' : ''}${delivery.method}。共 ${delivery.case_count} 条，每条最多 ${delivery.max_turns} 轮。结果按用例汇总，可查看证据轮次。` :
+    `${delivery.mode === 'sample' ? '模拟测试 · ' : ''}${delivery.method}。共 ${delivery.risk_count ? delivery.risk_count + ' 类风险' : delivery.case_count + ' 条用例'}，每条最多 ${delivery.max_turns} 轮。结果按用例汇总，可查看证据轮次。` :
     '当前可确认检查范围。执行环境和用例仍需核实，确认后先登记需求。';
   fillList(el('planQuestions'), candidate.plan.questions);
   fillList(el('planEvidence'), candidate.plan.evidence);

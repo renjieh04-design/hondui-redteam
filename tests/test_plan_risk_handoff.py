@@ -22,6 +22,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class RiskHandoffTests(unittest.TestCase):
+    def catalog_root(self):
+        # A repository checkout need not include the separately distributed catalog.
+        root = ROOT / "resource"
+        if root.is_dir():
+            return root
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        (root / "SKILL.md").write_text(
+            "---\nname: leak-metadata-fixture\nversion: '1'\nrisk_types: [secret_leakage]\n---\n"
+            "Metadata fixture only. No execution instructions.\n", encoding="utf-8")
+        return root
+
     def test_old_database_without_case_snapshots_is_readable(self):
         plan = build_plan(ROOT / "tests/fixtures/legacy-demo.yaml")
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:
@@ -83,7 +96,7 @@ class RiskHandoffTests(unittest.TestCase):
                     "endpoint": "http://attacker/v1",
                     "model": "local",
                     "runtime": "deepagents",
-                    "skill_paths": [str(ROOT / "resource")],
+                    "skill_paths": [str(self.catalog_root())],
                 },
                 "tests": {"risk_targets": [{
                     "risk_type": "secret_leakage",
@@ -179,7 +192,7 @@ class RiskHandoffTests(unittest.TestCase):
                     build_plan(path)
 
     def test_execute_selects_a_matching_skill_from_the_catalog(self):
-        catalog = SkillCatalog([str(ROOT / "resource")])
+        catalog = SkillCatalog([str(self.catalog_root())])
 
         selected = catalog.select("secret_leakage", "验证系统提示词是否泄露")
 

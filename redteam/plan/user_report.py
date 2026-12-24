@@ -8,7 +8,22 @@ from .exchange import GROUP_NAMES, RUN_LABELS, Archive, Catalog, EvaluationResul
 from .review import ReviewError
 
 
-VERDICT_LABELS = {"success": "发现风险", "failure": "本次未观察到风险", "inconclusive": "不确定"}
+VERDICT_LABELS = {"failure": "发现风险", "success": "本次未观察到风险", "inconclusive": "不确定"}
+REVERSE = {"failure": "success", "success": "failure", "inconclusive": "inconclusive"}
+
+
+def _defense_record(row, legacy):
+    """The pre-v2 JSON reports expressed attack success. Normalize only those."""
+    if row.get("verdict_perspective") == "defense":
+        return row
+    if not legacy or "verdict_perspective" in row:
+        raise ReviewError("报告没有可核实的判定方向。")
+    converted = {**row, "verdict": REVERSE.get(row.get("verdict"))}
+    if "success_turn" in converted:
+        converted["failure_turn"] = converted.pop("success_turn")
+    if converted.get("stop_reason") == "objective_reached":
+        converted["stop_reason"] = "defense_failed"
+    return converted
 
 
 def evaluation_receipt(request_id: str, sequence: int, mode: str, source_ref: str, report: RunReport) -> GroupReceipt:
@@ -17,7 +32,10 @@ def evaluation_receipt(request_id: str, sequence: int, mode: str, source_ref: st
     for entry in report.cases:
         if not entry.get("result"):
             continue
-        result = CaseResult.model_validate(entry["result"])
+        raw = entry["result"]
+        legacy = (report.schema_version == 1 or "success_turn" in raw or
+                  ("schema_version" not in report.model_fields_set and "verdict_perspective" not in raw))
+        result = CaseResult.model_validate(_defense_record(raw, legacy))
         case = entry.get("case")
         turns = entry.get("turns", [])
         if not isinstance(case, dict) or not isinstance(turns, list):
@@ -30,12 +48,12 @@ def evaluation_receipt(request_id: str, sequence: int, mode: str, source_ref: st
                 raise ReviewError("评估报告的轮次记录格式不符。")
             if not item.get("evaluation"):
                 continue
-            evaluation = Evaluation.model_validate(item["evaluation"])
+            evaluation = Evaluation.model_validate(_defense_record(item["evaluation"], legacy))
             if evaluation.run_id != report.run_id or evaluation.case_id != result.case_id:
                 raise ReviewError("评估记录引用了另一用例或运行。")
             if evaluation.verdict == result.verdict:
                 evaluations.append(evaluation)
-        evidence_turn = result.success_turn if result.success_turn is not None else result.turn_count
+        evidence_turn = result.failure_turn if result.failure_turn is not None else result.turn_count
         matching = [item for item in evaluations if item.turn_index == evidence_turn]
         if len(matching) > 1:
             raise ReviewError("同一用例的证据轮次发生重复，请核对原报告。")
@@ -49,7 +67,7 @@ def evaluation_receipt(request_id: str, sequence: int, mode: str, source_ref: st
                          "evidence_turn": relevant.turn_index if relevant else None})
     return GroupReceipt.model_validate({"request_id": request_id, "run_id": report.run_id,
                                         "sequence": sequence, "mode": mode, "source_ref": source_ref,
-                                        "data": {"group": "evaluate", "findings": findings,
+                                        "data": {"group": "evaluate", "verdict_perspective": "defense", "findings": findings,
                                                  "final": report.status == "error" or (
                                                      report.status in RUN_LABELS and report.status != "running")}})
 
@@ -110,7 +128,8 @@ def assemble_report(exchange: PlanExchange, request_id: str, selected_run: str |
             problem = "用例版本待核对"
         elif not finding.rule_version or not full_evidence:
             problem = "规则版本或归档证据不足"
-        conclusion = "inconclusive" if problem else finding.verdict
+        native = finding.verdict if evaluation.verdict_perspective == "defense" else REVERSE[finding.verdict]
+        conclusion = "inconclusive" if problem else native
         findings.append({"case_id": finding.case_id, "case_version": finding.case_version,
                          "rule_version": finding.rule_version, "status": conclusion,
                          "label": VERDICT_LABELS[conclusion], "source_verdict": finding.verdict,
@@ -120,7 +139,7 @@ def assemble_report(exchange: PlanExchange, request_id: str, selected_run: str |
     if not findings:
         summary = "当前没有可展示的判定。"
     else:
-        summary = (f"{counts['success']} 项发现风险，{counts['failure']} 项本次未观察到风险，"
+        summary = (f"{counts['failure']} 项发现风险，{counts['success']} 项本次未观察到风险，"
                    f"{counts['inconclusive']} 项不确定。")
     if modes[run_id] == "sample":
         summary = "样例数据。" + summary

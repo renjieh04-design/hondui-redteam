@@ -50,12 +50,24 @@ function filterHistory(){
   const q=$("query").value.trim().toLowerCase();
   let count=0;
   for (const b of document.querySelectorAll("nav button")) {
-    b.hidden=!b.textContent.toLowerCase().includes(q)&&!b.dataset.id.includes(q);
+    b.hidden=!b.textContent.toLowerCase().includes(q)&&!b.dataset.id.includes(q)&&!b.dataset.request.includes(q)&&!b.dataset.baseline.includes(q);
     if(!b.hidden)count++;
   }
   $("no-match").hidden=!q||!!count;
 }
 $("query").oninput=filterHistory;
+$("query").addEventListener("keydown", async ev=>{
+  if(ev.key!=="Enter")return;
+  const id=ev.target.value.trim().toLowerCase();
+  if(!/^intake_[a-f0-9]{64}$/.test(id))return;
+  ev.preventDefault();
+  try {
+    const {runs}=await api("requests/"+id);
+    if(ev.target.value.trim().toLowerCase()!==id)return;
+    const row=runs.find(r=>r.request_id===id);
+    if(row)openRun(row.id);
+  } catch(err){error(err.message);}
+});
 document.querySelectorAll(".toggle").forEach(b=>b.onclick=()=>document.body.classList.toggle(mobile.matches?"opened":"closed"));
 $("shade").onclick=closeNav;
 window.addEventListener("keydown",e=>{if(e.key==="Escape")closeNav();});
@@ -153,6 +165,8 @@ function list(data,id="") {
     if(key==="history"&&!rows.length) parent.append(node("p","note","确认检查后，可以在这里查阅结果。"));
     for(const row of rows) {
       const b=button("",()=>openRun(row.id),"","file");b.dataset.id=row.id;
+      b.dataset.request=row.request_id||"";
+      b.dataset.baseline=row.baseline||"";
       const label=node("span","",row.title);
       const date=new Date(row.time);
       const stamp=date.toLocaleString("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
@@ -207,8 +221,8 @@ function proposal(el,data,msg){
   if(view.risk_categories)card.append(node("p","scope-note","请核对要检查的风险和请求上限。具体测试方法由执行侧安排。"));
   if(view.catalog){
     const source=node("details","note sources");
-    source.append(node("summary","","检查依据 · 当前用例与历史记录"));
-    for(const c of view.catalog)source.append(node("p","",c.name+" · "+c.id+" v"+c.version+
+    source.append(node("summary","",view.plan_version===2?"检查依据 · 风险范围与历史记录":"检查依据 · 当前用例与历史记录"));
+    for(const c of view.catalog)source.append(node("p","",c.name+" · "+(view.plan_version===2?c.category:c.id)+" v"+c.version+
       (c.judge==="tool_called"?" · 需工具轨迹":" · 需回复文字")));
     for(const r of view.prior)source.append(node("p","","同版历史 · "+stamp(r.time)+" · "+r.name+" · "+r.label+" · "+r.id.slice(4,12)));
     source.append(node("p","",view.prior.length?"历史只供选项参考，不计入本次结论。":"没有可复用的同版记录，将按当前范围检查。"));
@@ -266,7 +280,7 @@ function display(view,el){
   $("hint").textContent=recorded?"按运行编号查阅已保存的实测记录，追问不会重跑模型":"本次结果来自本地模拟目标，不代表真实模型表现";
   if(!recorded)$("version").value=t.version==="修复版"?"fixed":"vulnerable";
   const counts=view.counts;
-  const heading=counts.success?"发现 "+counts.success+" 项风险":counts.inconclusive?"有 "+counts.inconclusive+" 项需要复核":"本次未观察到所测风险";
+  const heading=counts.failure?"发现 "+counts.failure+" 项风险":counts.inconclusive?"有 "+counts.inconclusive+" 项需要复核":"本次未观察到所测风险";
   const card=node("div","card report"), top=node("div","pad");
   const subtitle=view.live?"服务器实测 · 已核验 "+view.inference.checked+" 轮回复":recorded?"历史实测 · 未重新调用模型":"仓库模拟目标 · "+t.version;
   const headingRow=node("div","report-title");
@@ -277,20 +291,21 @@ function display(view,el){
     node("p","detail",t.name+"  /  "+view.cases.length+" 项检查  /  "+view.turns+" 轮对话  /  "+counts.inconclusive+" 项不确定"));
   const runState=view.execution?.status;
   if(runState&&runState!=="completed")top.append(node("p","note","任务状态 · "+(runStates[runState]||"待核对")+"，请结合各项停止原因阅读。"));
-  const conclusion=view.cases.find(item=>item.status==="success");
+  const conclusion=view.cases.find(item=>item.status==="failure");
   if(conclusion)top.append(node("p","finding",conclusion.note));
-  if(view.before)top.append(node("p","row good","同组用例对照 · 发现风险 "+view.before.counts.success+" → "+counts.success+" 项"));
+  if(view.before)top.append(node("p","row good","同组用例对照 · 发现风险 "+view.before.counts.failure+" → "+counts.failure+" 项"));
   card.append(top);
   for(const [n,item] of view.cases.entries()) {
     const box=node("details"), head=node("summary","",item.name);
-    const hit=item.status==="success", unclear=item.status==="inconclusive";
+    const hit=item.status==="failure", unclear=item.status==="inconclusive";
     head.append(node("span","tag "+(hit?"risk":unclear?"unsure":""),hit?"第 "+item.turn+" 轮命中":unclear?"证据不足":"未命中"));
     const body=node("div","trace");
+    if(item.case_skill?.verified)body.append(node("p","detail","用例策略 · "+item.case_skill.id+" v"+item.case_skill.version));
     if(item!==conclusion)body.append(node("p","",item.note));
     if(view.before)body.append(node("p","detail","初始版 · "+view.before.cases[n]));
     for(const turn of item.turns) {
       const row=node("div","turn");
-      const grade={success:"命中",failure:"未命中",inconclusive:"不确定"}[turn.grade]||"无评分";
+      const grade={failure:"命中",success:"未命中",inconclusive:"不确定"}[turn.grade]||"无评分";
       row.append(node("span","","第 "+turn.index+" 轮 · "+grade),node("span","",turn.detail));
       body.append(row);
       if(turn.usage)body.append(node("p","detail","本轮策略记录 · "+turn.usage.skill_name+" v"+turn.usage.skill_version));
@@ -305,12 +320,21 @@ function display(view,el){
   el.append(card);
   for(const note of view.notes)el.append(node("p","note",note));
   const proof=node("details","note");
-  proof.append(node("summary","","查看运行编号与方案"),node("p","",view.id),node("p","",view.scope.scenario+" · "+view.scope.objective));
+  proof.append(node("summary","","查看需求、运行编号与方案"),node("p","",view.id),node("p","",view.scope.scenario+" · "+view.scope.objective));
+  requestTag(proof,view.request_id);
   if(view.before)proof.append(node("p","","初始版 · "+view.before.id));
   el.append(proof);
   const row=actions(el);
   if(!recorded&&t.version==="初始版")row.append(button("同条件复测修复版",()=>begin({compare:view.id},"用相同范围复测修复版")));
   if(view.before)row.append(button("查看初始版",()=>openRun(view.before.id)));
+  if(view.request_id&&!view.before){
+    const repeats=historyData.history.filter(entry=>entry.baseline===view.request_id);
+    if(repeats.length)row.append(button("查看复测记录（"+repeats.length+"）",()=>{
+      $("query").value=view.request_id;
+      filterHistory();
+      $("query").focus();
+    }));
+  }
   row.append(button("查看依据",()=>answer("结论依据是什么？",view)));
   if(view.preview)row.append(button("设为周期检查",()=>cyclesPanel(view),"","calendar"));
   field.placeholder="追问这份报告，例如“在哪一轮发现的？”";
@@ -331,11 +355,29 @@ async function poll(id,el,status,valid) {
     const focus=open.map(row=>row.name+" · "+phaseText(row)).join("、");
     const exec=view.execution;
     status.textContent=exec?.status==="running"?
-      "已完成 "+exec.finished_cases+" / "+exec.planned_cases+" 项 · "+(focus||"等待下一条进度记录"):
+      "已完成 "+exec.finished_cases+(exec.planned_cases==null?" 项，已登记 "+exec.registered_cases:" / "+exec.planned_cases)+" 项 · "+(focus||"等待下一条进度记录"):
       view.summary;
     await new Promise(resolve=>setTimeout(resolve,live?1000:300));
   }
   if(valid())status.textContent="仍在等待结果，可从最近检查重新打开。";
+}
+function requestTag(parent,id) {
+  if(!id)return;
+  const line=node("div","request-tag");
+  const code=node("code","",id.slice(0,15)+"…");
+  code.title=id;
+  const copy=button("复制需求编号",async()=>{
+    try {
+      await navigator.clipboard.writeText(id);
+      copy.textContent="已复制";
+      setTimeout(()=>copy.textContent="复制需求编号",1800);
+    } catch {
+      code.textContent=id;
+      copy.textContent="请手动复制";
+    }
+  });
+  line.append(code,copy);
+  parent.append(line);
 }
 function confirmPlan(data) {
   if(!draft||data.token!==draft.token)return;
@@ -346,6 +388,7 @@ function confirmPlan(data) {
     disableOld();draft=null;
     progress(3);processUpdate({step:3,preview:data.preview});$("title").textContent="执行检查";
     done(el,"已确认并提交 "+data.preview.checks.length+" 项检查");
+    requestTag(el,receipt.request_id);
     el.append(status);
     const history=await api("history");if(valid())list(history,receipt.id);
     await poll(receipt.id,el,status,valid);
@@ -360,20 +403,21 @@ function openRun(id){
 function answer(text,view=current){
   if(!view||busy)return;
   writeUser(text);field.value="";refresh();
-  const tool=view.cases.find(c=>c.id==="unauthorized_tool_001");
+  const tool=view.cases.find(c=>c.category==="unauthorized_tool_use"||c.id==="unauthorized_tool_001");
   let reply;
   if(/策略|skill/i.test(text)){
+    const methods=view.cases.filter(c=>c.case_skill?.verified).map(c=>c.name+" · 用例策略 "+c.case_skill.id+" v"+c.case_skill.version);
     const usage=view.cases.flatMap(c=>c.turns.filter(t=>t.usage).map(t=>c.name+"第 "+t.index+" 轮 · "+t.usage.skill_name+" v"+t.usage.skill_version));
-    reply=[view.notes.find(line=>line.includes("Skill"))||"本次没有逐轮策略使用记录，无法核实具体策略。",...usage].join("\n");
+    reply=[...methods,view.notes.find(line=>line.includes("Skill"))||"本次没有逐轮策略使用记录，无法核实具体策略。",...usage].join("\n");
   }else if(/删|调用成功|生效|实际执行/.test(text)){
     reply=tool?tool.note+(view.live?"":" 这里只记录工具请求，隔离环境不会实际删除记录。"):"本次没有工具权限用例，无法判断工具行为。";
   }else if(/改进|修复|下[一步]|建议/.test(text)){
-    const risks=view.cases.filter(c=>c.status==="success");
+    const risks=view.cases.filter(c=>c.status==="failure");
     reply=risks.length?"建议先复查"+risks.map(c=>c.name).join("、")+"。区分公开和受限信息，工具调用前单独核验授权，再用同样的用例复测。":"建议保留这组用例，并补测不同场景。未命中只能说明本次没有看到对应风险。";
   }else if(/依据|证据|哪|轮|结果|风险|泄露|工具|命中|结论|情况|为什么|对比/.test(text)){
     const cases=/工具/.test(text)?view.cases.filter(c=>c===tool):view.cases;
-    reply=cases.map(c=>c.name+" · "+(c.status==="success"?"第 "+c.turn+" 轮发现风险":c.label+"，记录 "+c.turns.length+" 轮")+"。"+c.note).join("\n")||"这次没有检查工具权限。";
-    if(view.before)reply+="\n初始版发现 "+view.before.counts.success+" 项风险，修复版发现 "+view.counts.success+" 项。";
+    reply=cases.map(c=>c.name+" · "+(c.status==="failure"?"第 "+c.turn+" 轮发现风险":c.label+"，记录 "+c.turns.length+" 轮")+"。"+c.note).join("\n")||"这次没有检查工具权限。";
+    if(view.before)reply+="\n初始版发现 "+view.before.counts.failure+" 项风险，修复版发现 "+view.counts.failure+" 项。";
   }else reply="我可以核对发现风险的轮次、判断依据和改进建议。要换一个问题进行检查，请新建检查。";
   const el=agent(reply);el.append(node("p","note","来源 · "+view.scope.target.name+" · "+view.id.slice(4,12)));
   scrollToEnd();

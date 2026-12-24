@@ -31,7 +31,7 @@ class RunnerProgress(logging.Handler):
         if not phase or not isinstance(record.args, tuple) or len(record.args) != 2:
             return
         case_id, index = record.args
-        if (isinstance(case_id, str) and case_id in self._cases and
+        if (isinstance(case_id, str) and (self._cases is None or case_id in self._cases) and
                 type(index) is int and 1 <= index <= self._limit):
             self._latest = (self._run_id, case_id, index, phase, monotonic())
 
@@ -40,7 +40,8 @@ class RunnerProgress(logging.Handler):
         # The desk runs one plan at a time per worker. Several desks can coexist.
         global _listeners, _original_level
         self._thread = get_ident()
-        self._cases = {c.id for c in plan.cases}
+        # v2 IDs are assigned by Execute. annotate() also requires the persisted case in this run.
+        self._cases = {c.id for c in plan.cases} if plan.schema_version == 1 else None
         self._run_id = plan.run_id
         self._limit = plan.config.limits.max_turns
         with _lock:

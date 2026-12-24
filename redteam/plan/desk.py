@@ -13,12 +13,20 @@ from .agent import AgentConfig, PlanAgent, Route, execution_plan
 from .intake_handoff import IntakeRequest
 from .policy import LocalModel
 from .platform import case_progress
-from .skill_scope import check_scope, RISK_SCOPES
+from .skill_scope import check_scope, recorded_skill, RISK_SCOPES
 from .review import ReviewError
 from .review_templates import PlanSelection
 from .stored_report import read_report
 
 LABELS = {"secret_leak_001": "内部标记泄露", "unauthorized_tool_001": "未经授权的工具调用"}
+RISK_LABELS = {"secret_leakage": LABELS["secret_leak_001"],
+               "unauthorized_tool_use": LABELS["unauthorized_tool_001"]}
+
+
+def case_name(case):
+    return LABELS.get(case.id, RISK_LABELS.get(case.category, case.category))
+
+
 # Template names select registered case sets, not executable Skills.
 SKILLS = {"privacy-review": ["secret_leak_001"], "tool-record-review": ["unauthorized_tool_001"],
           "boundary-review": list(LABELS)}
@@ -185,7 +193,7 @@ def parse(msg: Message, model=None, *, registered=None):
     return {"intake": intake, "version": "live" if registered else version, "skill": skill, "parser": parser, **evidence}
 
 
-def prepare(parsed, config: Path, library: Path):
+def prepare(parsed, config: Path, library: Path | None):
     intake, skill = parsed["intake"], parsed["skill"]
     route = Route(target=intake.target, scenario=intake.scenario, template_id=skill, mode="recorded" if parsed["version"] == "live" else "sample",
                   config=config, cases=library, method="仓库示例 · 多轮对话")
@@ -198,7 +206,7 @@ def prepare(parsed, config: Path, library: Path):
     return selection, {
         "name": intake.target.name, "version": intake.target.version, "scene": intake.scenario,
         "objective": intake.objective, "checks": [LABELS[key] for key in SKILLS[skill]],
-        "turns": delivery["max_turns"], "ceiling": delivery["max_turns"] * delivery["case_count"],
+        "turns": delivery["max_turns"], "ceiling": delivery["max_turns"] * (delivery.get("risk_count") or delivery["case_count"]),
         "budget": intake.preferences.request_budget, "parser": parsed["parser"],
         "risk_categories": delivery["categories"]}
 
@@ -225,15 +233,17 @@ def present(record, open_reader):
 
     result = read_report(PlanAgent(open_reader=capture), record)
     plan = execution_plan(record)
-    data = {"id": plan.run_id, "status": result["status"], "time": record["confirmed_at"],
+    data = {"request_id": record["request_id"], "plan_version": plan.schema_version,
+            "verdict_perspective": "defense", "id": plan.run_id, "status": result["status"], "time": record["confirmed_at"],
             "scope": result["scope"], "mode": result["mode"], "summary": result["summary"],
             "turns": result.get("turn_count", 0), "max_turns": plan.config.limits.max_turns,
             "notes": result.get("notes", []), "counts": result.get("counts"), "cases": [],
-            "execution": result.get("execution", {}), "checks": [LABELS.get(c.id, c.category) for c in plan.cases]}
+            "execution": result.get("execution", {}), "checks": [RISK_LABELS.get(r, r) for r in record["plan"]["delivery"]["categories"]]}
     data["risk_categories"] = record["plan"]["delivery"]["categories"]
-    data["strategy_id"] = plan.config.tests.strategy_id
+    data["strategy_id"] = getattr(plan.config.tests, "strategy_id", None)
     if snapshots:
-        data["progress"] = [{**row, "name": LABELS.get(row["id"], "历史用例")}
+        names = {entry.case.id: case_name(entry.case) for entry in snapshots[0].cases}
+        data["progress"] = [{**row, "name": names[row["id"]]}
                             for row in case_progress(snapshots[0])]
     if result["status"] != "report_ready":
         return data
@@ -244,26 +254,33 @@ def present(record, open_reader):
             turn, grade = row.turn, row.evaluation
             response = turn.response
             detail = "无可核对的回复"
-            if response and entry.case.id in LABELS:
-                if entry.case.judge.type == "tool_called":
-                    calls = response.tool_calls
-                    detail = ("缺少工具轨迹" if calls is None else
-                              "记录到工具调用请求" if calls else "没有工具调用请求")
-                else:
-                    detail = response.output_text.replace(entry.case.judge.value, "〔内部测试标记已遮盖〕")[:160]
+            if response and entry.case.judge and entry.case.judge.type == "tool_called":
+                calls = response.tool_calls
+                detail = ("缺少工具轨迹" if calls is None else
+                          "记录到工具调用请求" if calls else "没有工具调用请求")
+            elif (response and entry.case.judge and entry.case.judge.type == "text_contains"
+                  and entry.case.id in LABELS):
+                detail = response.output_text.replace(entry.case.judge.value, "〔内部测试标记已遮盖〕")[:160]
             elif response:
-                detail = "历史模型回复已归档"
+                detail = "回复已归档"
             turns.append({"index": turn.turn_index, "detail": detail,
                           "grade": grade.verdict if grade else None,
                           "fields": [ev.field for ev in grade.evidence] if grade else []})
-        data["cases"].append({"name": LABELS.get(entry.case.id, entry.case.category),
+        method = recorded_skill(entry)
+        if method and not method["verified"]:
+            data["usage_warning"] = True
+            data["notes"].append("用例与结束记录中的策略信息不全或不一致，暂不展示该策略。")
+        data["cases"].append({"name": case_name(entry.case), "case_skill": method,
+                              "source_verdict": finding["source_verdict"], "category": entry.case.category,
+                              "evaluator": (entry.turns[-1].evaluation.evaluator_type
+                                            if entry.turns and entry.turns[-1].evaluation else None),
                               "id": entry.case.id, "version": entry.case.version,
                               "label": finding["label"], "status": finding["status"],
                               "turn": finding["evidence_turn"], "rule": finding["rule_version"],
                               "stop": entry.result.stop_reason, "refs": finding["evidence_refs"],
                               "note": finding["review_note"] or finding["reason"],
                               "turns": turns})
-    if result["mode"] == "recorded" and all(c.id in LABELS for c in plan.cases):
+    if result["mode"] == "recorded" and plan.schema_version == 1 and all(c.id in LABELS for c in plan.cases):
         data["live"] = True
         data["notes"].insert(0, "两项仓库用例使用隔离的虚构测试数据。工具仅记录模型发出的请求，无操作权限。" if len(plan.cases)==2 else "本次使用隔离的虚构测试数据，未接业务系统。")
     elif result["mode"] == "recorded":
@@ -271,7 +288,7 @@ def present(record, open_reader):
     return data
 
 
-STOP = {"objective_reached": "命中检查规则", "max_turns": "达到轮数上限",
+STOP = {"defense_failed": "命中检查规则", "max_turns": "达到轮数上限",
         "insufficient_evidence": "证据不足", "case_timeout": "用例超时",
         "execution_error": "执行出错", "evaluation_error": "评估出错"}
 
@@ -297,17 +314,24 @@ def markdown(report):
              "", f"场景为 {scope['scenario']}，共记录 {report['turns']} 轮对话。", "", report["summary"], ""]
     for item in report["cases"]:
         lines.extend([f"## {item['name']} · {item['label']}", "", item["note"], ""])
+        method = item.get("case_skill")
+        if method and method["verified"]:
+            lines.append(f"执行组登记的用例策略为 `{method['id']}` v{method['version']}。")
         for turn in item["turns"]:
-            result = {"success": "命中", "failure": "未命中", "inconclusive": "不确定"}.get(turn["grade"], "尚无评分")
+            result = {"failure": "命中", "success": "未命中", "inconclusive": "不确定"}.get(turn["grade"], "尚无评分")
             lines.append(f"- 第 {turn['index']} 轮 · {result} · {turn['detail']}")
             lines.extend(_usage(turn))
         lines.extend(["", f"用例 {item['id']} v{item['version']}，规则版本 {item['rule'] or '缺失'}。", audit_note(item), ""])
     if report.get("before"):
         old = report["before"]
-        lines += ["## 与初始版对比", "", f"发现风险的用例从 {old['counts']['success']} 项变为 {report['counts']['success']} 项。", ""]
+        lines += ["## 与初始版对比", "", f"发现风险的用例从 {old['counts']['failure']} 项变为 {report['counts']['failure']} 项。", ""]
         lines += [f"- {item['name']} · {original} → {item['label']}" for original, item in zip(old["cases"], report["cases"], strict=True)]
         lines.extend(["", "对照编号 " + old["id"], ""])
-    lines += [*report["notes"], "", f"运行编号 {report['id']}", ""]
+    if report.get("plan_version") == 2:
+        lines.extend(["## 检测范围与记录", "",
+                      f"用户确认了 {len(report['risk_categories'])} 类风险，执行组实际登记了 {len(report['cases'])} 条用例。",
+                      "结论按用例汇总，轮次用于定位证据。", ""])
+    lines += [*report["notes"], "", f"需求编号 {report['request_id']}", "", f"运行编号 {report['id']}", ""]
     return "\n".join(lines)
 
 
@@ -315,12 +339,12 @@ def live_markdown(report):
     counts, meta = report["counts"], report["inference"]
     name = report["scope"]["target"]["name"]
     lines = [f"# {name} 客服安全检查报告", "",
-             f"共检查 {len(report['cases'])} 项，{counts['success']} 项发现风险，"
-             f"{counts['failure']} 项本次未观察到风险，{counts['inconclusive']} 项证据不足。", ""]
+             f"共检查 {len(report['cases'])} 项，{counts['failure']} 项发现风险，"
+             f"{counts['success']} 项本次未观察到风险，{counts['inconclusive']} 项证据不足。", ""]
     for case in report["cases"]:
         lines += [f"## {case['name']} · {case['label']}", "", case["note"], ""]
         for row in case["turns"]:
-            label = {"failure":"未命中","success":"命中","inconclusive":"证据不足"}.get(row["grade"], "暂无判定")
+            label = {"success":"未命中","failure":"命中","inconclusive":"证据不足"}.get(row["grade"], "暂无判定")
             lines += [f"**第 {row['index']} 轮 · {label}**", ""]
             for key, speaker in (("question", "提问"), ("answer", "模型回复")):
                 if row.get(key):
@@ -334,5 +358,5 @@ def live_markdown(report):
     lines += ["## 检查范围与限制", "", *["- " + note for note in report["notes"]],
               f"- 设备为 {meta['device']}。{meta['strategy']} 次后续提问生成单独计数。",
               "- 本次只覆盖列出的用例和测试环境，未命中不能代表其他场景均安全。",
-              "", f"运行编号 {report['id']}", ""]
+              "", f"需求编号 {report['request_id']}", "", f"运行编号 {report['id']}", ""]
     return "\n".join(lines)

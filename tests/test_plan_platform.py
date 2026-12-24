@@ -57,14 +57,14 @@ class PlatformTests(TestCase):
                     team_views(record, plan.model_copy(update={"run_id": "wrong"}))
                 rows = client.get("/api/monitor").json()["rows"]
                 self.assertEqual(rows[0]["run_state"], "completed")
-                self.assertEqual(rows[0]["counts"]["success"], 2)
+                self.assertEqual(rows[0]["counts"]["failure"], 2)
                 self.assertNotIn("answer", json.dumps(rows))
                 self.assertIn("停止原因", client.get("/api/download/" + run).text)
                 self.assertIn("历史记录", desk.preview(msg)["history"])
                 self.assertEqual(len(desk.preview(filled)["preview"]["prior"]), 2)
                 self.assertNotIn("history", desk.preview(msg.model_copy(update={"version": "fixed"})))
                 self.assertNotIn("history", desk.preview(msg.model_copy(update={"attachment":"scenario: 售后客服"})))
-                changed = plan.cases[0].model_copy(update={"version": 2})
+                changed = plan.risk_targets[0].model_copy(update={"version": 2})
                 self.assertFalse(desk.prior(record["target"], record["scenario"], [changed]))
                 self.assertEqual(len(desk.jobs), 1)
                 db = Path(tmp) / run / "run.sqlite"

@@ -168,7 +168,7 @@ class PlanExchangeTests(unittest.TestCase):
         status, view = request(self.app, "/user-report" + query)
         self.assertEqual(status, 200)
         self.assertEqual(view["status"], "report_ready")
-        self.assertEqual(view["counts"], {"success": 1, "failure": 0, "inconclusive": 1})
+        self.assertEqual(view["counts"], {"success": 0, "failure": 1, "inconclusive": 1})
         self.assertIn("样例", view["summary"])
         self.assertIn("运行归档", request(self.app, "/user-report" + query + "&format=markdown")[1])
         storage = json.loads((self.output / "storage-receipt.json").read_text(encoding="utf-8"))
@@ -254,6 +254,6 @@ class PlanExchangeTests(unittest.TestCase):
         archive["sequence"] = 2
         self.assertEqual(request(self.app, "/returns", archive)[0], 200)
         view = request(self.app, "/user-report" + query)[1]
-        self.assertEqual(view["counts"], {"success": 0, "failure": 1, "inconclusive": 0})
+        self.assertEqual(view["counts"], {"success": 1, "failure": 0, "inconclusive": 0})
         self.assertEqual((view["findings"][0]["turn_count"], view["findings"][0]["evidence_turn"]), (2, 2))
         self.assertEqual(view["status"], "partial_results")  # The second completed case has no assessment yet.

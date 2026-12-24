@@ -132,7 +132,7 @@ class PlanHandoffTests(unittest.TestCase):
     def test_two_case_flow_through_confirmed_revision_and_report(self):
         with TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            plan = build_plan(EXAMPLES / "config.yaml", EXAMPLES / "cases.yaml")
+            plan = build_plan(EXAMPLES / "config.yaml")
             context = load_context(plan, EXAMPLES / "policy.yaml", EXAMPLES / "survey.yaml")
             summary = summarize(plan, context=context)
             revision = summary["revision"]

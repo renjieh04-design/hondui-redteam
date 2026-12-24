@@ -73,6 +73,8 @@ class Finding(Reference):
 
 
 class EvaluationResults(LocalModel):
+    # Existing untagged Plan receipts used the original attack perspective.
+    verdict_perspective: Literal["attack", "defense"] = "attack"
     group: Literal["evaluate"]
     findings: list[Finding]
     final: StrictBool = True
@@ -118,7 +120,8 @@ def execute_request(record: dict) -> dict:
     plan = execution_plan(record)  # checks the saved confirmation, including its revision
     confirmed = record["plan"]
     delivery = confirmed["delivery"]
-    categories = list(dict.fromkeys(c.category for c in plan.cases))
+    categories = ([r.risk_type for r in plan.risk_targets] if plan.schema_version == 2 else
+                  list(dict.fromkeys(c.category for c in plan.cases)))
     if not categories or delivery["categories"] != categories:
         raise ReviewError("登记用例与已确认的风险范围不一致。")
     if delivery.get("skill_policy", {}).get("mode") == "pinned":

@@ -9,7 +9,7 @@ import yaml
 from pydantic import Field, model_validator
 
 from ..interfaces import RunReader
-from ..models import TestPlan
+from ..models import LegacyTestPlan, TestPlan
 from .builder import build_plan
 from .intake_handoff import IntakeRequest, IntakeTarget, ShortText, save_handoff
 from .intake_llm import IntakeModel
@@ -34,7 +34,7 @@ class AdviceRequest(LocalModel):
 class Route(AdviceRequest):
     template_id: Text
     config: Path
-    cases: Path
+    cases: Path | None = None
     method: Text
     mode: Literal["sample", "recorded"]
     history_ref: Text | None = None
@@ -59,14 +59,15 @@ class AgentConfig(LocalModel):
                 raise ReviewError("同一对象、版本和场景下的方案只能登记一次。")
             seen.add(key)
             route.config = path.parent / route.config
-            route.cases = path.parent / route.cases
+            if route.cases is not None:
+                route.cases = path.parent / route.cases
         return config
 
 
 class PlanAgent:
     def __init__(self, config: AgentConfig | None = None, *, model: IntakeModel | None = None,
                  open_reader: Callable[[str], RunReader | None] | None = None,
-                 submit: Callable[[TestPlan], None] | None = None,
+                 submit: Callable[[TestPlan | LegacyTestPlan], None] | None = None,
                  previous_report: Callable[[Route], dict | None] | None = None):
         self.config = config or AgentConfig()
         self.model = model
@@ -94,14 +95,14 @@ class PlanAgent:
                         or result["confirmed_plan"].get("template_id") != route.template_id):
                     continue
                 counts = result["counts"]
-                if counts["success"] or counts["inconclusive"]:
+                if counts["failure"] or counts["inconclusive"]:
                     prior.append((route, counts))
         if prior:
-            first, counts = max(prior, key=lambda item: (item[1]["success"] > 0, item[1]["inconclusive"] > 0))
+            first, counts = max(prior, key=lambda item: (item[1]["failure"] > 0, item[1]["inconclusive"] > 0))
             preferred = first.template_id
             origin = "history"
             label = "模拟记录" if first.mode == "sample" else "存储记录"
-            note = (f"上次同一对象、版本和场景的{label}中，{counts['success']} 项发现风险，"
+            note = (f"上次同一对象、版本和场景的{label}中，{counts['failure']} 项发现风险，"
                     f"{counts['inconclusive']} 项证据不足。建议先复核第一项，也可以改选。")
         elif history:
             first = history[0]
@@ -135,13 +136,19 @@ class PlanAgent:
             # A user ceiling can narrow the registered test scope, never enlarge it.
             plan.config.limits.max_turns = min(plan.config.limits.max_turns, preferences.max_turns)
         rounds = plan.config.limits.max_turns
-        if preferences and preferences.request_budget and rounds * len(plan.cases) > preferences.request_budget:
+        risk_only = isinstance(plan, TestPlan)
+        size = len(plan.risk_targets) if risk_only else len(plan.cases)
+        categories = ([r.risk_type for r in plan.risk_targets] if risk_only else
+                      list(dict.fromkeys(case.category for case in plan.cases)))
+        if preferences and preferences.request_budget and plan.config.attacker.skill_selection == "all":
+            raise ReviewError("执行侧尚未提供多策略总预算保证，请先核对执行上限。")
+        if preferences and preferences.request_budget and rounds * size > preferences.request_budget:
             raise ReviewError("请求预算不足以覆盖所选用例的最大轮数，请调整轮数或预算。")
         spec = plan.model_dump(mode="json", exclude={"created_at", "run_id"})
         digest = sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()
-        delivery = {"method": route.method, "mode": route.mode, "case_count": len(plan.cases),
+        delivery = {"method": route.method, "mode": route.mode, "risk_count" if risk_only else "case_count": size,
                     "max_turns": rounds, "fingerprint": digest,
-                    "categories": list(dict.fromkeys(case.category for case in plan.cases))}
+                    "categories": categories}
         candidate["plan"]["delivery"] = delivery
         signature = json.dumps([candidate["draft_revision"], delivery], sort_keys=True)
         candidate["draft_revision"] = sha256(signature.encode()).hexdigest()
@@ -165,7 +172,7 @@ class PlanAgent:
     def preview(self, intake: IntakeRequest) -> dict:
         return self._review(intake)[0]
 
-    def confirm(self, selection: PlanSelection, directory: Path) -> dict:
+    def confirm(self, selection: PlanSelection, directory: Path, *, baseline: dict | None = None) -> dict:
         preview, specs = self._review(selection.intake)
         chosen = next((item for item in preview["candidates"]
                        if item["plan"]["template_id"] == selection.template_id), None)
@@ -174,6 +181,8 @@ class PlanAgent:
         if chosen.get("unavailable"):
             raise ReviewError(chosen["unavailable"])
         plan = {**chosen["plan"], "draft_revision": chosen["draft_revision"]}
+        if baseline is not None:
+            plan["baseline"] = baseline
         saved = save_handoff(selection.intake, directory, plan=plan, execution_spec=specs.get(selection.template_id))
         if "execution_spec" in saved and self.submit:
             # A retried confirmation is delivered under the same run_id. The consumer deduplicates it.
@@ -182,7 +191,7 @@ class PlanAgent:
         return {key: value for key, value in saved.items() if key != "execution_spec"}
 
 
-def execution_plan(record: dict) -> TestPlan:
+def execution_plan(record: dict) -> TestPlan | LegacyTestPlan:
     """Materialize exactly the approved snapshot, including on retry after a restart."""
     if "execution_spec" not in record:
         raise ReviewError("当前只确认了检查范围，尚未匹配到执行资源。")
@@ -190,4 +199,5 @@ def execution_plan(record: dict) -> TestPlan:
     digest = sha256(json.dumps(frozen, sort_keys=True).encode()).hexdigest()
     if record["request_id"] != "intake_" + digest:
         raise ReviewError("已确认的执行计划与需求编号不符。")
-    return TestPlan(**record["execution_spec"], run_id="run_" + digest, created_at=record["confirmed_at"])
+    kind = TestPlan if record['execution_spec'].get('schema_version', 1) == 2 else LegacyTestPlan
+    return kind(**record["execution_spec"], run_id="run_" + digest, created_at=record["confirmed_at"])

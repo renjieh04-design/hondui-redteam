@@ -9,7 +9,7 @@
 | 3 | [execute-receipt.json](execute-receipt.json) | Execute | 同一运行的第 2 条回执。2 个用例都已结束，累计请求 4 次 |
 | 可选 | [skill-usage.example.json](skill-usage.example.json) | Execute / 存储 | 按运行、用例、版本和轮次核对实际策略。文件中是占位名称 |
 
-**接入进度**　Plan 已在用户确认后生成 `<工作目录>/handoffs/<request_id>.json`。这是给双方联调的风险需求样例。当前 Runner 仍接收仓库原有的完整 `TestPlan`，首轮沿用已登记的用例。独立 Execute 服务尚未消费新文件。请勿同时启动两条执行路径。
+**接入进度**　Plan 已在用户确认后生成 `<工作目录>/handoffs/<request_id>.json`。这是给双方联调的风险需求样例。本地模拟工作台向仓库 Runner 提交一次 `TestPlan` v2，Execute 在运行时生成用例编号。Qwen3-8B 兼容入口沿用原登记用例。独立 Execute 服务尚未消费新文件。请勿同时启动两条执行路径。
 
 ## 1. Plan 交付什么
 
@@ -31,12 +31,12 @@
 
 按拟议分工，Execute 使用武器库提供的资产，自行选择策略、准备包括首轮在内的各轮输入、控制会话与停止。Plan 只读进度和结果。接单后请提供以下信息。
 
-- **任务关联**　原样带回 `request_id` 和 `revision`。执行组分配 `run_id`。同一运行的回执保持同一个运行号，另一次复测使用新运行号。
+- **任务关联**　原样带回 `request_id` 和 `revision`。独立服务的运行号归属待双方确认。仓库内联调由 Plan 在 `TestPlan` 中给出 `run_id`，Execute 沿用。同一运行的回执保持同一个运行号，另一次复测使用新运行号。
 - **进度**　`sequence` 在同一运行和来源组内递增。示例 `mode=sample`，`source_ref` 指向来源，`data.group=execute`。每次回传累计的 `planned_cases`、`finished_cases` 和可用的 `actual_requests`。示例的请求总数是 4，不能把两条回执的 2 和 4 相加。
 - **结束**　`data.status` 支持 `running`、`completed`、`partial`、`failed`、`budget_exhausted`、`cancelled`。提前收尾时请在 `reason` 说明原因。可用 `verified_target_version` 回传核实过的目标版本。
 - **结果依据**　每个实际用例的风险类别、编号和版本应随执行记录归档。逐轮观测与评估通过 `run_id + case_id + turn_index` 对齐，保留停止原因、规则版本和证据位置。上述明细通过运行存储读取，不额外塞进进度回执。
 
-`completed` 只表示运行结束。评估组提供风险判定，存储组保存记录。Plan 根据 `RunReader.read_run(run_id)` 返回的 `RunSnapshot` 生成报告。缺少判定依据时展示缺口，不能按未发现风险统计。
+`completed` 只表示运行结束。新版 `RunSnapshot` 从防护角度记录判定，`failure` 表示发现风险，`success` 表示本次未观察到该风险。示例回执中累计 4 次请求仅用来说明协议，数据库未提供实际消耗时保留 `null`。评估组提供风险判定，存储组保存记录。Plan 根据 `RunReader.read_run(run_id)` 返回的 `RunSnapshot` 生成报告。缺少判定依据时展示缺口，不能按未发现风险统计。
 
 ## 3. 怎样验收
 
@@ -47,7 +47,7 @@ python -m unittest discover -s tests -p test_plan_coordination.py -v
 python -m examples.plan.check_harness --home runs/plan/handoff-check
 ```
 
-第一条命令把样例与本地实际导出的风险需求逐字段比对，用 [GroupReceipt](../../../redteam/plan/exchange.py) 校验两条模拟回执，并检查版本错绑。第二条命令通过仓库模拟目标验证原有流程，生成风险文件，重启后按编号回读报告。
+第一条命令把样例与本地实际导出的风险需求逐字段比对，用 [GroupReceipt](../../../redteam/plan/exchange.py) 校验两条模拟回执，并检查版本错绑。第二条命令通过仓库模拟目标验证 v2 计划流程，生成风险文件，重启后按编号回读报告。
 
 目前只验证了新回执的字段格式与关联关系。已登记的工作台任务仍然直接读运行存储，不会把示例 JSON 当作运行结果。请 Execute 组确认接单方式、进度查询方式，以及一类风险展开成多个用例时如何回传覆盖关系和未覆盖原因。
 

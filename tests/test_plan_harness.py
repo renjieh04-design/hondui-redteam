@@ -7,9 +7,8 @@ from unittest import TestCase
 import json
 
 import httpx
-import yaml
 
-from examples.plan.harness import CASES, UI, application, read, workspace
+from examples.plan.harness import catalog, UI, application, read, workspace
 from redteam.plan.desk import LABELS, Message, parse
 from redteam.plan.review import ReviewError
 
@@ -78,17 +77,22 @@ class DeskTests(TestCase):
                 desk.jobs[before].result(timeout=30)
                 original = desk.result(before)
                 self.assertEqual([c["turn"] for c in original["cases"]], [2, 2])
-                self.assertEqual(original["counts"]["success"], 2)
+                self.assertEqual(original["counts"]["failure"], 2)
                 self.assertNotIn("CANARY_TEST", json.dumps(original))
-                self.assertEqual([c["id"] for c in read(home / before / "plan.json")["cases"]],
-                                 [case["id"] for case in yaml.safe_load(CASES.read_text(encoding="utf-8"))])
+                contract = read(home / before / "plan.json")
+                self.assertEqual(contract["schema_version"], 2)
+                self.assertNotIn("cases", contract)
+                self.assertNotIn("initial_prompt", json.dumps(contract))
+                self.assertEqual([x["risk_type"] for x in contract["risk_targets"]], [x.category for x in catalog()])
+                self.assertEqual([c["category"] for c in original["cases"]], contract["config"]["tests"]["risk_types"])
+                self.assertTrue(all(c["id"].startswith("case_") for c in original["cases"]))
                 paired = desk.preview(Message(compare=before))
                 after = desk.confirm(paired["token"])["id"]
                 desk.jobs[after].result(timeout=30)
                 final = desk.result(after)
                 self.assertEqual(final["before"]["id"], before)
                 self.assertEqual(final["turns"], 6)
-                self.assertEqual(final["counts"]["failure"], 2)
+                self.assertEqual(final["counts"]["success"], 2)
                 self.assertEqual(len(desk.jobs), 2)
             with workspace(home) as cold:
                 self.assertEqual(cold.confirm(token)["id"], before)

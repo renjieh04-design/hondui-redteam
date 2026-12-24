@@ -50,8 +50,8 @@ def check(home, archive=None):
                     baseline = execute(proposal)
                     after = execute(post("preview", {"compare": baseline["id"]}))
                     assert [c["turn"] for c in baseline["cases"]] == [2, 2]
-                    assert baseline["counts"]["success"] == 2 and baseline["turns"] == 4
-                    assert after["counts"]["failure"] == 2 and after["turns"] == 6
+                    assert baseline["counts"]["failure"] == 2 and baseline["turns"] == 4
+                    assert after["counts"]["success"] == 2 and after["turns"] == 6
                     assert after["before"]["id"] == baseline["id"]
                     assert baseline["id"] != after["id"]
                     attachment = post("preview", {"filename": "需求.yaml", "attachment":
