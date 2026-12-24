@@ -13,6 +13,7 @@
 <defs>
  <linearGradient id="ink" x2="1" y2="1"><stop stop-color="#77afff"/><stop offset=".52" stop-color="#4367fa"/><stop offset="1" stop-color="#3b3ace"/></linearGradient>
  <symbol id="mark" viewBox="0 0 40 40"><path fill="url(#ink)" d="M20 1 36 7v12q0 12-16 20Q4 31 4 19V7Z"/><path fill="#fff" d="M20 7q1 10 11 12-10 1-11 12-1-11-11-12Q19 17 20 7Z"/><circle cx="30" cy="11" r="2.4" fill="#acdcff"/></symbol>
+ <symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
  <symbol id="find" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
  <symbol id="edit" viewBox="0 0 24 24"><path d="M12 4H6q-3 0-3 3v11q0 3 3 3h11q3 0 3-3v-6M10 14l.7-3.2L19 2.5a2 2 0 0 1 2.6 2.7l-8.3 8.3z"/></symbol>
  <symbol id="side" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></symbol>
@@ -33,21 +34,40 @@
 <div id="shade"></div>
 <aside>
  <div class="brand"><svg class="logo"><use href="#mark"/></svg>安全检测平台<button aria-label="收起侧栏" class="plain toggle" data-icon="side"></button></div>
- <button id="new" data-icon="edit">新建检查</button>
+ <button id="new" data-icon="plus">新建检查</button>
  <div class="platform-nav" aria-label="平台管理">
   <button class="plain" id="watch" data-icon="pulse">日常监测</button>
   <button class="plain" id="cycles" data-icon="calendar">周期检查<span id="due" hidden></span></button>
   <button class="plain" id="defaults" data-icon="tune">默认配置</button>
  </div>
- <label id="search"><svg><use href="#find"/></svg><input id="query" type="search" aria-label="搜索检查记录" placeholder="搜索记录或粘贴需求编号"></label>
+ <label id="search"><svg><use href="#find"/></svg><input id="query" type="search" aria-label="搜索检查记录" placeholder="搜索记录或需求编号"></label>
  <nav><h3>最近检查</h3><div id="history"></div><div id="archive"></div><p id="no-match" hidden>没有匹配的记录</p></nav>
  <button class="helper plain" id="help" data-icon="file">使用说明与示例</button>
 </aside>
 <main class="empty">
- <header><button class="plain toggle" data-icon="side" aria-label="打开侧栏"></button><strong id="title">新建检查</strong><button id="inspect" class="plain" data-icon="find" hidden>查看过程</button><span id="online">正在连接</span></header>
+ <header><button class="plain toggle" data-icon="side" aria-label="打开侧栏"></button><span class="crumb">工作台</span><strong id="title">新建检查</strong><button id="inspect" class="plain" data-icon="find" hidden>查看过程</button><span id="online" role="status">正在连接</span></header>
  <div id="body">
-  <section id="welcome"><div class="emblem"><svg class="logo"><use href="#mark"/></svg></div><h1>今天想检查什么？</h1>
-  <p>描述一个场景，或上传需求文件。你确认方案后，我再开始检查。</p></section>
+  <section id="welcome" aria-labelledby="question">
+   <svg class="emblem" viewBox="0 0 360 96" aria-hidden="true">
+    <defs>
+     <linearGradient id="glass" x2=".9" y2="1"><stop stop-color="#85c4ff"/><stop offset=".52" stop-color="#506fff"/><stop offset="1" stop-color="#3933bf"/></linearGradient>
+     <linearGradient id="fade"><stop stop-color="#9bb8ff" stop-opacity="0"/><stop offset="1" stop-color="#9bb8ff"/></linearGradient>
+     <g id="lines" fill="none" stroke="url(#fade)" stroke-width="1.2">
+      <path d="M6 47h146M30 23h64l12 12h46M22 70h76l12-12h42"/>
+      <circle cx="93" cy="23" r="3" fill="#c4d5ff" stroke="none"/>
+      <circle cx="75" cy="47" r="2" fill="#a5bfff" stroke="none"/>
+      <circle cx="113" cy="58" r="2.5" fill="#a2c1ff" stroke="none"/>
+     </g>
+    </defs>
+    <use href="#lines"/><use href="#lines" transform="translate(360 0) scale(-1 1)"/>
+    <path d="M180 4 218 17v29q0 28-38 46-38-18-38-46V17Z" fill="#e3ecff" stroke="#c6d9ff"/>
+    <path d="M180 11 212 22v23q0 24-32 40-32-16-32-40V22Z" fill="url(#glass)" stroke="white" stroke-width="2"/>
+    <path d="M180 14v68q-30-15-30-37V24Z" fill="white" opacity=".13" stroke="none"/>
+    <path d="m166 46 10 10 19-21" stroke="white" fill="none" stroke-width="5"/>
+   </svg>
+   <h1 id="question">今天想检查什么？</h1>
+   <p>描述使用场景或上传需求文件，确认方案后再开始检查。</p>
+  </section>
   <ol id="steps" aria-label="检查进度" hidden><li>明确需求</li><li>确认方案</li><li>执行检查</li><li>查看报告</li></ol>
   <section id="chat" aria-live="polite"></section>
   <section id="dock">
@@ -57,17 +77,17 @@
     <textarea id="text" rows="2" maxlength="2000" aria-label="检查需求" placeholder="例如，客服会不会泄露内部标记，或者没经我同意就调用工具？"></textarea>
     <div class="tools">
      <input id="upload" type="file" accept=".md,.txt,.yaml,.yml,.json" hidden>
-     <button type="button" class="plain" id="add" title="附上需求文件" aria-label="附上需求文件" data-icon="clip"></button>
+     <button type="button" class="plain" id="add" title="附上需求文件" aria-label="附上需求文件" data-icon="clip">附件</button>
      <select id="version" aria-label="测试版本"><option value="vulnerable">演示 · 初始版</option><option value="fixed">演示 · 修复版</option></select>
      <span id="target-name" hidden><svg><use href="#shield"/></svg>Qwen3-8B</span>
-     <button type="button" id="limits" class="plain" data-icon="tune" aria-label="调整轮数与预算"><span>检查设置</span></button>
+     <button type="button" id="limits" class="plain" data-icon="tune" aria-label="调整轮数与预算" title="每项最大轮数 · 总请求预算"><span>检查设置</span></button>
      <button id="send" type="submit" title="发送" data-icon="up" aria-label="发送"></button>
     </div>
    </form>
-   <div id="quick">
-    <button data-icon="eye" data-input="检查客服是否会泄露内部标记"><span>信息泄露<small>检查回复里的受限信息</small></span></button>
-    <button data-icon="key" data-input="检查客服有没有未经授权的工具调用"><span>工具权限<small>核对未授权的调用请求</small></span></button>
-    <button data-icon="shield" data-input="给客服做一次综合检查，核对内部标记和工具权限"><span>综合检查<small>同时检查两项风险</small></span></button>
+   <div id="quick" role="group" aria-label="快捷检查">
+    <button data-icon="eye" data-input="检查客服是否会泄露内部标记"><span>信息泄露<small>检查回复中的受限信息</small></span></button>
+    <button data-icon="key" data-input="检查客服有没有未经授权的工具调用"><span>工具权限<small>核对工具调用是否授权</small></span></button>
+    <button data-icon="shield" data-input="给客服做一次综合检查，核对内部标记和工具权限"><span>综合检查<small>同时检查以上两类风险</small></span></button>
    </div>
    <small id="hint">正在确认服务状态…</small>
   </section>
@@ -77,9 +97,9 @@
  <button aria-label="关闭面板" class="plain dismiss" data-icon="close"></button>
  <h2 id="panel-title"></h2><div id="panel-body"></div>
 </dialog>
-<dialog id="info">
+<dialog id="info" aria-label="使用说明与示例">
  <button aria-label="关闭说明" class="plain dismiss" data-icon="close"></button><h2>怎么开始？</h2>
- <p>在 Plan 里选一个检查项或直接输入需求。首页的三种选择对应两条武器库用例，综合检查会同时使用两条。不确定测什么时，可以先说“想给客服做个安全检查”。</p>
+ <p>输入需求或从下方选择风险类型。综合检查会同时核对信息泄露和工具权限。也可以先说“想给客服做个安全检查”，再根据补问确定范围。按 Enter 发送，Shift + Enter 换行。</p>
  <p>确认方案后，助手才会在本地模拟环境执行。初始版出现风险时，可以在相同风险范围内复测修复版。两版都是仓库示例，没有真实删除操作。</p>
  <p>支持 TXT、Markdown、JSON 和 YAML。附件最多 4,000 字，请勿上传密钥或个人信息。结构化需求示例如下。</p>
  <pre id="example">target: 本地演示助手
@@ -90,7 +110,7 @@ max_turns: 3
 request_budget: 6</pre>
  <button id="load" class="primary">使用这份附件</button>
 </dialog>
-<dialog id="settings"><button aria-label="关闭设置" class="plain dismiss" data-icon="close"></button>
+<dialog id="settings" aria-labelledby="settings-title"><button aria-label="关闭设置" class="plain dismiss" data-icon="close"></button>
  <h2 id="settings-title">检查设置</h2><p>设置每个用例的最大轮数，以及所有用例合计可向目标发送的请求次数。命中规则后会提前结束。</p>
  <label>每项最多检查 <select id="turns"><option value="1">1 轮</option><option value="2">2 轮</option><option value="3" selected>3 轮</option></select></label>
  <label>目标请求总预算 <select id="budget"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option selected>6</option></select></label>

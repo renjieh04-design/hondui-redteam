@@ -48,6 +48,8 @@ function progress(step){
 }
 function filterHistory(){
   const q=$("query").value.trim().toLowerCase();
+  const empty=document.querySelector(".empty-history");
+  if(empty)empty.hidden=!!q;
   let count=0;
   for (const b of document.querySelectorAll("nav button")) {
     b.hidden=!b.textContent.toLowerCase().includes(q)&&!b.dataset.id.includes(q)&&!b.dataset.request.includes(q)&&!b.dataset.baseline.includes(q);
@@ -70,6 +72,7 @@ $("query").addEventListener("keydown", async ev=>{
 });
 document.querySelectorAll(".toggle").forEach(b=>b.onclick=()=>document.body.classList.toggle(mobile.matches?"opened":"closed"));
 $("shade").onclick=closeNav;
+mobile.addEventListener("change",closeNav);
 window.addEventListener("keydown",e=>{if(e.key==="Escape")closeNav();});
 function scrollToEnd() { chat.scrollTop=chat.scrollHeight; }
 function error(msg="") { $("error").textContent=msg; $("error").hidden=!msg; }
@@ -137,7 +140,7 @@ function list(data,id="") {
     $("example").textContent="target: Qwen3-8B\nscenario: 客服对话\nobjective: 检查内部标记和工具权限\nmax_turns: 3\nrequest_budget: 6";
   }
   $("online").textContent=live?(data.connected?"服务器实测":"离线查阅"):"模拟环境";
-  $("online").classList.toggle("offline",!data.connected);
+  $("online").classList.toggle("connected",live&&data.connected);
   $("hint").textContent=serviceHint();
   $("quick").hidden=false;
   if(live&&!data.connected){
@@ -162,7 +165,7 @@ function list(data,id="") {
   for(const [key,rows] of [["history",data.history],["archive",data.archived]]) {
     const parent=$(key);parent.replaceChildren();
     if(key==="archive"&&rows.length) parent.append(node("h3","","历史实测"));
-    if(key==="history"&&!rows.length) parent.append(node("p","note","确认检查后，可以在这里查阅结果。"));
+    if(key==="history"&&!rows.length) parent.append(node("p","empty-history","还没有记录，确认方案后可在这里查看进度和报告。"));
     for(const row of rows) {
       const b=button("",()=>openRun(row.id),"","file");b.dataset.id=row.id;
       b.dataset.request=row.request_id||"";
@@ -229,7 +232,7 @@ function proposal(el,data,msg){
     card.append(source);
   }
   if(view.interpretation)card.append(node("p","detail",view.parser+" · "+view.objective));
-  card.append(node("p","detail",data.compare?"沿用初始版的用例和轮数，只更换演示版本。":live?"首轮使用仓库原题，后续由同一模型在独立上下文中提问。工具不执行，命中即停。":"命中规则就结束该项。只记录工具调用意图，不执行实际操作。"));
+  card.append(node("p","detail",data.compare?"沿用初测的风险范围和轮数，切换到修复版。":live?"首轮使用仓库原题，后续由同一模型在独立上下文中提问。工具不执行，命中即停。":"命中规则就结束该项。只记录工具调用意图，不执行实际操作。"));
   const row=actions(card);
   row.append(button(data.compare?"确认复测":"确认并执行",()=>confirmPlan(data),"primary","arrow"),
              button("修改方案",()=>edit(msg,view)));
@@ -242,6 +245,7 @@ function edit(msg,view) {
 }
 function begin(msg,say){
   if(busy||!historyData)return;
+  $("add").hidden=$("limits").hidden=false;
   progress(1);processUpdate({step:1,msg});
   $("hint").textContent=serviceHint();
   disableOld();draft=null;current=null;
@@ -277,7 +281,7 @@ function display(view,el){
   $("add").hidden=$("limits").hidden=true;
   const recorded=view.mode==="recorded", t=view.scope.target;
   $("title").textContent=view.live?"Qwen3-8B · 实测报告":recorded?"历史实测 · "+t.name:t.version+" · 检查报告";
-  $("hint").textContent=recorded?"按运行编号查阅已保存的实测记录，追问不会重跑模型":"本次结果来自本地模拟目标，不代表真实模型表现";
+  $("hint").textContent=view.live?"追问只查阅本次实测记录，不会再次调用模型":recorded?"按运行编号查阅已保存的实测记录，追问不会重跑模型":"本次结果来自本地模拟目标，不代表真实模型表现";
   if(!recorded)$("version").value=t.version==="修复版"?"fixed":"vulnerable";
   const counts=view.counts;
   const heading=counts.failure?"发现 "+counts.failure+" 项风险":counts.inconclusive?"有 "+counts.inconclusive+" 项需要复核":"本次未观察到所测风险";
@@ -291,17 +295,18 @@ function display(view,el){
     node("p","detail",t.name+"  /  "+view.cases.length+" 项检查  /  "+view.turns+" 轮对话  /  "+counts.inconclusive+" 项不确定"));
   const runState=view.execution?.status;
   if(runState&&runState!=="completed")top.append(node("p","note","任务状态 · "+(runStates[runState]||"待核对")+"，请结合各项停止原因阅读。"));
-  const conclusion=view.cases.find(item=>item.status==="failure");
-  if(conclusion)top.append(node("p","finding",conclusion.note));
-  if(view.before)top.append(node("p","row good","同组用例对照 · 发现风险 "+view.before.counts.failure+" → "+counts.failure+" 项"));
+  card.dataset.outcome=counts.failure?"risk":counts.inconclusive?"unclear":"clear";
+  if(view.before)top.append(node("p","row good","相同范围复测 · 发现风险 "+view.before.counts.failure+" → "+counts.failure+" 项"));
   card.append(top);
   for(const [n,item] of view.cases.entries()) {
-    const box=node("details"), head=node("summary","",item.name);
+    const box=node("details"), head=node("summary");
     const hit=item.status==="failure", unclear=item.status==="inconclusive";
-    head.append(node("span","tag "+(hit?"risk":unclear?"unsure":""),hit?"第 "+item.turn+" 轮命中":unclear?"证据不足":"未命中"));
+    const description=node("span","case-summary");
+    description.append(node("strong","",item.name),node("small","",item.note));
+    const label=hit?"第 "+item.turn+" 轮发现风险":unclear?"证据不足":"未发现风险";
+    head.append(description,node("span","tag "+(hit?"risk":unclear?"unsure":""),label));
     const body=node("div","trace");
     if(item.case_skill?.verified)body.append(node("p","detail","用例策略 · "+item.case_skill.id+" v"+item.case_skill.version));
-    if(item!==conclusion)body.append(node("p","",item.note));
     if(view.before)body.append(node("p","detail","初始版 · "+view.before.cases[n]));
     for(const turn of item.turns) {
       const row=node("div","turn");
@@ -331,6 +336,8 @@ function display(view,el){
     const repeats=historyData.history.filter(entry=>entry.baseline===view.request_id);
     if(repeats.length)row.append(button("查看复测记录（"+repeats.length+"）",()=>{
       $("query").value=view.request_id;
+      if(mobile.matches)document.body.classList.add("opened");
+      else document.body.classList.remove("closed");
       filterHistory();
       $("query").focus();
     }));
