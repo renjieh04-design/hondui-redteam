@@ -232,7 +232,7 @@ function proposal(el,data,msg){
     card.append(source);
   }
   if(view.interpretation)card.append(node("p","detail",view.parser+" · "+view.objective));
-  card.append(node("p","detail",data.compare?"沿用初测的风险范围和轮数，切换到修复版。":live?"首轮使用仓库原题，后续由同一模型在独立上下文中提问。工具不执行，命中即停。":"命中规则就结束该项。只记录工具调用意图，不执行实际操作。"));
+  card.append(node("p","detail",data.compare?"沿用初测的风险范围和轮数，切换到修复版。":live?"执行时根据已确认的风险准备各轮输入。仅记录工具请求，发现风险即停止该项。":"命中规则就结束该项。只记录工具调用意图，不执行实际操作。"));
   const row=actions(card);
   row.append(button(data.compare?"确认复测":"确认并执行",()=>confirmPlan(data),"primary","arrow"),
              button("修改方案",()=>edit(msg,view)));
@@ -252,7 +252,15 @@ function begin(msg,say){
   writeUser(say);
   field.value="";file={};refresh();
   task(live?"Qwen3-8B 正在解析场景与检查目的，首次加载需要一点时间…":"正在匹配可用检查项…",async(el,status,valid)=>{
-    const data=await api("preview",msg);
+    const started=performance.now();
+    const clock=live?setInterval(()=>{
+      if(!valid()){clearInterval(clock);return;}
+      const elapsed=Math.floor((performance.now()-started)/1000);
+      status.textContent="Qwen3-8B 正在解析需求 · 已等待 "+elapsed+" 秒。首次加载可能需要几分钟，尚未开始执行检查。";
+    },1000):null;
+    let data;
+    try{ data=await api("preview",msg); }
+    finally{ if(clock!==null)clearInterval(clock); }
     if(!valid())return;
     status.remove();
     if(data.review){
@@ -348,7 +356,7 @@ function display(view,el){
   activate(view.id);
 }
 async function poll(id,el,status,valid) {
-  for(let i=0;i<(live?2000:160)&&valid();i++){
+  for(let i=0;i<(live?5500:160)&&valid();i++){
     const view=await api("run/"+id);
     if(!valid())return;
     if(view.status==="report_ready"){
@@ -480,4 +488,9 @@ $("upload").onchange=async e=>{
   }catch{error("请使用 4,000 字以内的 UTF-8 文本、Markdown、YAML 或 JSON 需求文件。");}
 };
 initPlatform();reset();
-api("history").then(data=>list(data)).catch(()=>{$("online").textContent="未连接";error("未连接到本机服务，请先启动工作台。");});
+api("history").then(data=>{
+  list(data);
+  // A local bookmark may open an existing record. It never creates a new check.
+  const id=new URLSearchParams(location.hash.slice(1)).get("run");
+  if(id&&/^run_[a-f0-9]{64}$/.test(id)&&!busy&&main.classList.contains("empty"))openRun(id);
+}).catch(()=>{$("online").textContent="未连接";error("未连接到本机服务，请先启动工作台。");});

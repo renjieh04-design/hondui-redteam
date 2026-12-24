@@ -174,14 +174,10 @@ class Desk:
         config["target"]["endpoint"] = self.urls[version] + "/target"
         config["attacker"]["endpoint"] = self.urls[version] + "/v1"
         config["output_dir"] = str(self.home)
-        if self.registered:
-            # The Qwen receipt verifier requires the original fixed first turn.
-            config["tests"]["case_ids"] = SKILLS[skill]
-        else:
-            library = {c.id: c for c in catalog()}
-            config["tests"] = {"risk_targets": [
-                risk_definition(library[key]).model_dump(mode="json", exclude_none=True)
-                for key in SKILLS[skill]]}
+        library = {c.id: c for c in catalog()}
+        config["tests"] = {"risk_targets": [
+            risk_definition(library[key]).model_dump(mode="json", exclude_none=True)
+            for key in SKILLS[skill]]}
         config["name"] = f"local-{version}-{token}"
         return config
 
@@ -250,7 +246,7 @@ class Desk:
             if "question" in parsed:
                 from redteam.plan.desk import NAME
                 name, revision = self.registered or (NAME, VERSIONS[parsed["version"]])
-                options = catalog() if self.registered else [risk_definition(c) for c in catalog()]
+                options = [risk_definition(c) for c in catalog()]
                 prior = self.prior({"name": name, "version": revision}, parsed["scene"], options)
                 risks = [c["name"] for c in prior if c["status"] == "failure"]
                 if risks:
@@ -271,6 +267,10 @@ class Desk:
         view["plan_version"] = new.schema_version
         view["materials"] = {"attachment": bool(msg.attachment), "answer": bool(msg.answer),
                              "comparison": bool(msg.compare)}
+        if msg.attachment and msg.filename:
+            ext = Path(msg.filename).suffix.lower()
+            view["materials"]["format"] = {".txt": "TXT", ".md": "Markdown", ".json": "JSON",
+                                            ".yaml": "YAML", ".yml": "YAML"}.get(ext, "文本")
         view["prior"] = self.prior(parsed["intake"].target.model_dump(), view["scene"], scope_items(new))
         if msg.compare:
             if (scope_items(new) != scope_items(plan) or new.config.tests != plan.config.tests or

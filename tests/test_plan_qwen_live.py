@@ -71,6 +71,51 @@ class QwenLiveTests(TestCase):
             with self.assertRaisesRegex(ValueError, "PLAN_REMOTE_DIR"):
                 settings()
 
+    def test_v2_live_plan_uses_registered_case_and_rejects_cross_run_or_unverified_first_turn(self):
+        from examples.plan.harness import catalog, risk_definition
+        from examples.plan.live_desk import registered_fixture
+        from examples.plan.qwen_link import Adapter
+        from redteam.bootstrap import build_plan
+        from redteam.storage import Storage
+
+        with TemporaryDirectory() as tmp, session(Path(tmp), None) as desk:
+            desk.live = Adapter(None)  # configuration and rejection paths only, no network
+            desk.urls["live"] = "http://example.invalid"
+            cfg = desk.config("live", "boundary-review", "example")
+            config = Path(tmp) / "config.json"
+            write(config, cfg)
+            with patch.dict(os.environ, {"PLAN_LOCAL_RUN_TOKEN": "unused-test-value"}):
+                plan = build_plan(config)
+            self.assertEqual(plan.schema_version, 2)
+            self.assertEqual(plan.risk_targets, [risk_definition(c) for c in catalog()])
+            self.assertNotIn("initial_prompt", plan.model_dump_json())
+            self.assertFalse(hasattr(plan, "cases"))
+            directory = Path(tmp) / plan.run_id
+            directory.mkdir()
+            storage = Storage(directory / "run.sqlite")
+            try:
+                storage.start_run(plan)
+                case = catalog()[0].model_copy(update={"initial_prompt": None, "id": "case_dynamic"})
+                storage.register_case(plan.run_id, case)
+                adapter = desk.live
+                with self.assertRaises(ValueError):
+                    adapter._current_case(plan)
+                storage.start_case(plan.run_id, case.id)
+                row, key, index = adapter._current_case(plan)
+                self.assertEqual((row.id, key, index), (case.id, catalog()[0].id, 1))
+                with self.assertRaises(ReviewError):
+                    registered_fixture(row.model_copy(update={"fixture_id": "unexpected"}))
+                # Even another allowed fixture must not be used outside the confirmed scope.
+                with patch("examples.plan.harness.risk_definition", return_value=None), self.assertRaises(ValueError):
+                    adapter._current_case(plan)
+                with adapter.bind(plan):
+                    for rid in (plan.run_id, "other"):
+                        with self.assertRaises(ValueError):
+                            adapter.handle("/target", {"session_id": rid + ":" + case.id,
+                                "messages": [{"role": "user", "content": "not verified"}]})
+            finally:
+                storage.close()
+
     def test_rejects_other_sizes_of_same_model_family(self):
         check_config(b'{"architectures":["Qwen3ForCausalLM"],"hidden_size":4096,"num_hidden_layers":36}')
         with self.assertRaises(ValueError):
@@ -128,6 +173,18 @@ class QwenLiveTests(TestCase):
                     self.assertEqual(client.post("/api/preview",json={"text":"测试"}).status_code,409)
                 audit = root / key / "inference.json"
                 data = read(audit)
+                if view["plan_version"] == 2:
+                    events = [t for case in view["progress"] for t in case["timeline"]]
+                    self.assertEqual(len(events), view["turns"])
+                    self.assertEqual(view["inference"]["strategy"], len(events))
+                    self.assertTrue(all(t["evaluated"] and t["target_seconds"] >= 0 and
+                                        t["input_seconds"] >= 0 for t in events))
+                    self.assertNotIn("output_text", str(events))
+                    wrong = {**data, "receipts": [{**data["receipts"][0], "fixture_key": "wrong"}]
+                                                + data["receipts"][1:]}
+                    write(audit, wrong)
+                    with self.assertRaises(ReviewError):
+                        desk.result(key)
                 data["receipts"][0]["response_sha256"]="0"*64
                 write(audit,data)
                 with self.assertRaises(ReviewError):

@@ -79,6 +79,38 @@ class V2ReadbackTests(TestCase):
             for item in snapshot.cases for step in item.turns
         })
 
+    def test_synthetic_evaluation_and_archive_match_the_published_snapshot(self):
+        from redteam.plan.exchange import GroupReceipt
+        folder = Path(__file__).resolve().parents[1] / "examples" / "plan" / "handoff"
+        index = read(folder / "storage-link.json")
+        snapshot = RunSnapshot.model_validate(read(folder / "storage-snapshot.json"))
+        evaluation, archive = [GroupReceipt.model_validate(read(folder / name))
+                               for name in ("evaluation-receipt.json", "storage-receipt.json")]
+        for receipt in (evaluation, archive):
+            self.assertEqual(receipt.mode, "sample")
+            for key in ("request_id", "revision", "run_id"):
+                self.assertEqual(getattr(receipt, key), index[key])
+        self.assertEqual(evaluation.data.verdict_perspective, "defense")
+        self.assertTrue(evaluation.data.final)
+        by_case = {entry.case.id: entry for entry in snapshot.cases}
+        refs = []
+        for finding in evaluation.data.findings:
+            record = by_case.pop(finding.case_id)
+            turn = next(t for t in record.turns if t.turn.turn_index == finding.evidence_turn)
+            self.assertEqual(finding.case_version, record.case.version)
+            self.assertEqual(finding.turn_count, len(record.turns))
+            self.assertEqual(finding.rule_version, turn.evaluation.judge_version)
+            self.assertEqual(finding.verdict, record.result.verdict)
+            self.assertEqual(finding.verdict, turn.evaluation.verdict)
+            self.assertEqual(finding.reason, turn.evaluation.reason)
+            self.assertEqual(finding.evidence_refs, [
+                f"run/{index['run_id']}#case={finding.case_id}&turn={finding.evidence_turn}"
+            ])
+            refs.extend(finding.evidence_refs)
+        self.assertFalse(by_case)
+        self.assertEqual(archive.data.evidence_refs, refs)
+        self.assertTrue(archive.data.archive_ref.endswith(f"/{index['run_id']}/{index['report_ref']}"))
+
     def test_published_indexes_match_both_workbench_exports(self):
         folder = Path(__file__).resolve().parents[1] / "examples" / "plan" / "handoff"
         initial = read(folder / "storage-link.json")

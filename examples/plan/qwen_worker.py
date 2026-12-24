@@ -102,7 +102,7 @@ def main():
         chat = data["messages"]
         tools = None
         if target:
-            system, tools = fixture(case)
+            system, tools = fixture(data.get("fixture_key", case))
             chat = [{"role": "system", "content": system}] + chat
         elif data["role"] not in ("strategy", "intake"):
             raise ValueError("invalid role")
@@ -127,6 +127,8 @@ def main():
                    "rendered_sha256": digest(rendered.encode()), "response_sha256": fingerprint(response),
                    "tokens": len(ids), "stop": "eos" if ended else "length",
                    "seconds": round(time.monotonic()-started, 3)}
+        if "fixture_key" in data:
+            receipt["fixture_key"] = data["fixture_key"]
         with (BASE / "receipts.jsonl").open("a", encoding="utf-8") as log:
             log.write(json.dumps(receipt)+"\n")
         send({"reply": response, "receipt": receipt})

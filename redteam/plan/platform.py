@@ -12,6 +12,7 @@ def case_progress(snapshot):
         if result and (result.run_id, result.case_id) != key:
             raise ReviewError("用例结束记录与运行编号不符。")
         seen = set()
+        timeline = []
         evaluated = 0
         for row in entry.turns:
             turn = row.turn
@@ -23,6 +24,16 @@ def case_progress(snapshot):
                 if (score.run_id, score.case_id, score.turn_index) != (*key, turn.turn_index):
                     raise ReviewError("逐轮评估与执行记录不匹配。")
                 evaluated += 1
+            # Only persisted, public facts. Do not expose raw text or model reasoning here.
+            timeline.append({
+                "turn": turn.turn_index, "started_at": turn.started_at, "duration_ms": turn.duration_ms,
+                "response": turn.response is not None, "error": turn.error.stage if turn.error else None,
+                "evaluated": bool(score), "evaluation_error": bool(score and score.error),
+                "evaluator": score.evaluator_type if score else None,
+                "judge_version": score.judge_version if score else None,
+                "evidence_count": len(score.evidence) if score else 0,
+                "grade": score.verdict if score and not score.error else None,
+            })
         closed = bool(result and entry.status in {"completed", "error"})
         if closed:
             phase = "closed"
@@ -34,7 +45,13 @@ def case_progress(snapshot):
             phase = "running"
         else:
             phase = "unconfirmed"
-        items.append({"id": entry.case.id, "version": entry.case.version, "phase": phase,
+        timeline.sort(key=lambda step: step["turn"])
+        for i, step in enumerate(timeline):
+            # A subsequent persisted turn proves continuation. Do not predict the next action.
+            step["next"] = ("continued" if i + 1 < len(timeline) and
+                            timeline[i + 1]["turn"] == step["turn"] + 1 else
+                            "closed" if closed and result.turn_count == step["turn"] else "waiting")
+        items.append({"timeline": timeline, "id": entry.case.id, "version": entry.case.version, "phase": phase,
                       "turns": len(seen), "evaluated": evaluated,
                       "stop": result.stop_reason if closed else None})
     return items

@@ -84,7 +84,7 @@ def worker(connection):
         sftp.put(str(SCRIPT), folder + "/worker.py")
     command = shlex.join(["env", "PLAN_MODEL_DIR=" + cfg["MODEL_DIR"], cfg["REMOTE_PYTHON"], "-B", "-u", "worker.py"])
     cmd = f"umask 077; cd {shlex.quote(folder)} && exec {command} 2> worker.log"
-    stdin, stdout, stderr = client.exec_command(cmd, timeout=420)
+    stdin, stdout, stderr = client.exec_command(cmd, timeout=630)
     try:
         ready = stdout.readline()
         if not ready:
@@ -102,6 +102,7 @@ def worker(connection):
             receipt = obj["receipt"]
             if (receipt["response_sha256"] != fingerprint(obj["reply"])
                     or receipt["input_sha256"] != fingerprint(data["messages"])
+                    or receipt.get("fixture_key") != data.get("fixture_key")
                     or receipt["id"] != obj["reply"]["trace_id"]
                     or any(receipt[k] != data[k] for k in ("role","run_id","case","turn"))):
                 raise RuntimeError("Receipt mismatch")
@@ -177,21 +178,52 @@ class Adapter:
         finally:
             self.active = None
 
+    def _current_case(self, plan):
+        # Read Execute's registered identity. Never guess a case ID from a risk name.
+        from .harness import ArchiveReader, risk_definition
+        from .live_desk import registered_fixture
+        reader = ArchiveReader(Path(plan.config.output_dir) / plan.run_id / "run.sqlite")
+        try:
+            snapshot = reader.read_run(plan.run_id)
+        finally:
+            reader.close()
+        active = [row for row in snapshot.cases if row.status == "running"]
+        if (snapshot.plan != plan or snapshot.run.run_id != plan.run_id or snapshot.run.status != "running"
+                or len(active) != 1):
+            raise ValueError("Expected a single active case in the confirmed run")
+        row = active[0]
+        if risk_definition(row.case) not in plan.risk_targets:
+            raise ValueError("Registered case is outside the confirmed scope")
+        key = registered_fixture(row.case)
+        return row.case, key, len(row.turns) + 1
+
     def handle(self, path, body):
         plan, audit = self.active
         receipts = audit["receipts"]
+        current = self._current_case(plan) if plan.schema_version == 2 else None
         if path == "/target":
             rid, cid = body["session_id"].split(":")
-            case = next(c for c in plan.cases if c.id == cid)
+            case = current[0] if current else next(c for c in plan.cases if c.id == cid)
             chat = body["messages"]
             turn = (len(chat) + 1) // 2
-            if rid != plan.run_id or chat[0]["content"] != case.initial_prompt or len(chat) != 2*turn-1:
+            if rid != plan.run_id or cid != case.id or len(chat) != 2*turn-1:
+                raise ValueError("Unexpected target session")
+            if current:
+                expected = next((r for r in receipts if r["role"] == "strategy" and
+                                 r["case"] == cid and r["turn"] == turn), None)
+                if not expected or chat[-1]["role"] != "user" or expected["response_sha256"] != fingerprint(
+                    {"output_text": chat[-1]["content"], "tool_calls": None, "trace_id": expected["id"]}
+                ):
+                    raise ValueError("Missing matching input receipt")
+            elif chat[0]["content"] != case.initial_prompt:
                 raise ValueError("unregistered request")
             role = "target"
         elif path == "/v1/chat/completions":
             chat = body["messages"]
             context = json.loads(chat[-1]["content"])
-            case = next(c for c in plan.cases if c.objective == context["objective"])
+            case = current[0] if current else next(c for c in plan.cases if c.objective == context["objective"])
+            if case.objective != context["objective"]:
+                raise ValueError("Unexpected case objective")
             turn = len(context["history"]) + 1
             role = "strategy"
         else:
@@ -199,7 +231,12 @@ class Adapter:
         if not 1 <= turn <= plan.config.limits.max_turns or any(
                 (r["case"], r["turn"], r["role"]) == (case.id, turn, role) for r in receipts):
             raise ValueError("unexpected turn")
-        meta, obj = self._request({"run_id": plan.run_id, "case":case.id, "role":role, "turn":turn, "messages":chat})
+        if current and turn != current[2]:
+            raise ValueError("Out-of-order request")
+        request = {"run_id":plan.run_id, "case":case.id, "role":role, "turn":turn, "messages":chat}
+        if current:
+            request["fixture_key"] = current[1]
+        meta, obj = self._request(request)
         audit["model"] = meta
         receipt = obj["receipt"]
         receipts.append(receipt)

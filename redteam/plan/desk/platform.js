@@ -63,9 +63,65 @@ function statusRow(box,title,detail,state=""){
   row.append(node("strong","",title),node("small","",detail));
   box.append(row);return row;
 }
+// Show observed, attributable events only. An absent callback is never a pass.
+function turnFacts(c, view){
+  const log=node("ol","turn-log");
+  const item=view.cases?.find(x=>x.id===c.id);
+  for(const row of c.timeline||[]){
+    const li=node("li","event");
+    const stamp=new Date(row.started_at);
+    let time=Number.isNaN(stamp.valueOf())?"":stamp.toLocaleTimeString("zh-CN",{hour12:false});
+    const duration=Number.isFinite(row.duration_ms)?(row.duration_ms/1000).toFixed(1)+" 秒":"";
+    const name=row.evaluator==="rule"?"规则评估":row.evaluator==="llm"?"模型评估":"评估";
+    const grade={failure:"发现风险",success:"本轮未发现风险",inconclusive:"不确定"}[row.grade];
+    const result=row.evaluation_error?"评估出错":!row.evaluated?"等候评估入库":
+      (grade||"待核对")+" · "+name+(row.judge_version?" v"+row.judge_version:"");
+    const observed=row.error?"本轮请求出错":row.response?"回复已入库":"无回复记录";
+    const meta=node("div","event-meta");
+    meta.append(node("strong","","第 "+row.turn+" 轮"),node("small","",[time,duration].filter(Boolean).join(" · ")));
+    li.append(meta);
+    const costs=node("div","event-time");
+    for(const [title,value] of [["准备输入",row.input_seconds],["目标回复",row.target_seconds]]){
+      if(Number.isFinite(value))costs.append(node("span","",title+" "+value.toFixed(1)+" 秒"));
+    }
+    if(costs.childElementCount)li.append(costs);
+    li.append(node("div","event-line",observed+" → "+result));
+    let next="";
+    if(row.next==="continued")next=(row.grade==="success"?"本轮未命中，":"")+"已进入第 "+(row.turn+1)+" 轮";
+    else if(row.next==="closed")next="停止 · "+(stops[c.stop]||"本项已结束");
+    else if(c.active?.turn===row.turn+1)next=phaseText(c);
+    else if(row.evaluated)next="等待下一步记录";
+    if(row.evidence_count)next+=(next?" · ":"")+row.evidence_count+" 条评估依据";
+    if(next)li.append(node("small","event-next",next));
+    if(row.grade==="failure"||row.grade==="inconclusive"||row.error||row.evaluation_error)li.classList.add("attention");
+    log.append(li);
+  }
+  if(item){
+    const foot=node("li","event-final",item.note);
+    if(item.refs?.length)foot.append(node("small","event-next","可核对第 "+item.turn+" 轮 · 见报告「"+item.name+"」"));
+    log.append(foot);
+  }
+  return log;
+}
+
+function processLabel(state){
+  const v=state.view;
+  if(state.errorText||v?.status==="interrupted")return "检查暂停，查看原因";
+  if(state.step===1)return state.question?"等待补充范围":"正在解析需求";
+  if(state.step===2)return "等待确认方案";
+  if(state.step===3){
+    const c=v?.progress?.find(x=>x.active||x.phase==="awaiting_evaluation");
+    return c?c.name+" · "+phaseText(c):v?.status==="publishing"?"正在核对报告":"正在读取执行记录";
+  }
+  return v?.status==="report_ready"?"已核对 "+v.turns+" 轮记录":"";
+}
+
 function processUpdate(update){
   processView=update;
   $("inspect").hidden=!update.step;
+  $("journey").hidden=!update.step;
+  $("journey-state").textContent=processLabel(update);
+  $("journey").classList.toggle("complete",update.view?.status==="report_ready");
   if($("panel").open && $("panel").dataset.page==="inspect")showProcess();
 }
 function showProcess(){
@@ -85,17 +141,20 @@ function showProcess(){
   const target=data?.name||view?.scope?.target?.name;
   if(material||msg){
     const file=material?.attachment||msg?.attachment;
-    statusRow(input,"输入资料",material?.comparison?"沿用原方案":file?"需求附件及补充说明":"文字描述");
+    statusRow(input,"输入资料",material?.comparison?"沿用原方案":file?(material?.format||"需求")+" 附件"+(material?.format?"已解析":""):"文字描述");
   }
   if(scene){
     statusRow(input,"场景与目标",scene+" · "+(target||question?.parser||"已解析"));
-    if(data?.objective)statusRow(input,"检查目的",data.objective);
+    if(data?.objective||view?.scope?.objective)statusRow(input,"检查目的",data?.objective||view.scope.objective);
+    if(data?.parser||question?.parser)statusRow(input,"解析方式",data?.parser||question.parser);
   }
   else if(!errorText)statusRow(input,"识别需求","等待场景和检查目的的解析结果");
   if(question)statusRow(input,"等待补充",question.question,"warn");
   if(material?.answer)statusRow(input,"补问记录","已按用户补充的范围重新解析");
   if(data?.catalog){
-    if(data.plan_version===2)statusRow(plan,"范围已确认可用",data.catalog.length+" 类风险，执行时登记实际用例");
+    const capabilities=[...new Set(data.catalog.flatMap(c=>c.capabilities||[]))];
+    if(capabilities.length)statusRow(input,"环境要求",capabilities.map(c=>({text:"可读取回复",tool_trace:"可读取工具轨迹"}[c]||c)).join("、")+" · 已核对登记配置");
+    if(data.plan_version===2)statusRow(plan,"武器库匹配",data.catalog.length+" 类风险 · 由执行组登记实际用例");
     else statusRow(plan,"武器库已匹配",data.catalog.length+" 条用例，已校验前置条件与目标能力");
     for(const c of data.catalog){
       const label=c.judge==="tool_called"?"核对工具请求":"核对回复文字";
@@ -119,24 +178,38 @@ function showProcess(){
         " 条用例 · 待登记 "+execution.uncovered_risks.length+" 类");
     }
     for(const c of view?.progress||[]){
+      const confirmed=view.cases?.find(x=>x.id===c.id)?.case_skill;
+      if(confirmed?.verified)statusRow(run,"已登记策略",confirmed.id+" v"+confirmed.version);
       statusRow(run,c.name,phaseText(c)+" · 已存 "+c.turns+" 轮 / 收到 "+c.evaluated+" 条评估");
+      if(c.timeline?.length)run.append(turnFacts(c,view));
     }
+    if(ready&&view.plan_version===2&&view.cases?.length&&!view.cases.some(c=>c.turns?.some(t=>t.usage)))
+      statusRow(run,"策略明细","未收到逐轮策略记录，无法核对每轮的选择依据。");
     if(view?.status==="publishing")statusRow(report,"回读存储","正在核对用例和最终判定");
     if(ready){
       statusRow(report,"数据库回读",view.cases.length+" 项结论 · "+view.turns+" 轮记录");
-      if(view.inference)statusRow(report,"模型回执",view.inference.checked+" 轮回复已核验");
+      if(view.inference)statusRow(report,"模型回执",view.inference.checked+" 轮回复已核验 · "+view.inference.strategy+" 次输入生成");
+      statusRow(report,"结果来源","按本次运行读取存储快照，按实际用例统计最终判定");
       statusRow(report,"本次结论",view.summary);
     }
   }
   if(blocked)statusRow(sections[step-1],"需要处理",errorText||view.summary,"warn");
+  const oldTop=$("panel").scrollTop;
   root.replaceChildren(box);
+  if(oldTop)$("panel").scrollTop=oldTop;
 }
 async function watchPanel(){
-  const root=initPanel("watch"), ticket=panelRequest;
+  const root=initPanel("watch");
   root.append(node("p","","正在核对最近的检查记录…"));
+  return refreshMonitor(root,panelRequest);
+}
+async function refreshMonitor(root,ticket){
+  const activePanel=()=>ticket===panelRequest&&$("panel").open&&$("panel").dataset.page==="watch";
+  if(!activePanel())return;
   try{
     const {rows}=await api("monitor");
-    if(ticket!==panelRequest)return;
+    if(!activePanel())return;
+    const offset=$("panel").scrollTop,focused=root.querySelector("button:focus")?.dataset.run;
     const ready=rows.filter(r=>r.state==="report_ready");
     const flags=rows.filter(r=>r.state==="interrupted"||r.state==="unverified"||r.counts?.inconclusive||r.usage_warning);
     const stats=node("div","metrics");
@@ -154,14 +227,21 @@ async function watchPanel(){
           awaiting_results:"等待入库",starting:"正在建立记录",partial_results:"等待后续记录"}[r.state]||"等待更新");
       const active=r.progress?.find(x=>x.active||x.phase==="awaiting_evaluation");
       const line=button("",()=>{$("panel").close();openRun(r.id);},"record");
+      line.dataset.run=r.id;
       const title=r.title+" · "+r.target.split(" · ")[0]+" · "+stamp(r.time);
       statusRow(line,title,(active?active.name+" · "+phaseText(active):detail)+(r.turns?" · "+r.turns+" 轮":""),c?.failure?"warn":"");
       line.append(node("span","tag",runStates[r.run_state]||"待核对"));
       root.append(line);
     }
+    const pending=rows.some(r=>["starting","awaiting_results","partial_results","publishing"].includes(r.state));
+    root.append(node("p","note","最近更新 "+new Date().toLocaleTimeString("zh-CN",{hour12:false})+
+      (pending?" · 检查进行中，每 10 秒更新":"")));
     actions(root).append(button("刷新监测",watchPanel));
+    if(focused)[...root.querySelectorAll("button[data-run]")].find(b=>b.dataset.run===focused)?.focus({preventScroll:true});
+    $("panel").scrollTop=offset;
+    if(pending)setTimeout(()=>refreshMonitor(root,ticket),10000);
   }catch{
-    if(ticket===panelRequest)root.replaceChildren(node("p","","无法读取监测数据，请检查本机服务。"),button("重试",watchPanel));
+    if(activePanel())root.replaceChildren(node("p","","无法读取监测数据，请检查本机服务。"),button("重试",watchPanel));
   }
 }
 
@@ -243,7 +323,11 @@ function initPlatform(){
   $("watch").onclick=watchPanel;
   $("cycles").onclick=()=>cyclesPanel();
   $("defaults").onclick=settingsPanel;
-  $("inspect").onclick=()=>{initPanel("inspect");showProcess();};
+  $("inspect").onclick=()=>{
+    initPanel("inspect");showProcess();$("panel").scrollTop=0;
+    if(processView.step===3)$("panel-body").querySelector(".here")?.scrollIntoView({block:"start"});
+  };
+  $("journey").onclick=()=>$("inspect").click();
   window.addEventListener("storage",dueCount);
   window.addEventListener("focus",dueCount);
   setInterval(dueCount,60000);

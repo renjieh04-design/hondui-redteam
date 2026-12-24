@@ -69,6 +69,9 @@
    <p>描述使用场景或上传需求文件，确认方案后再开始检查。</p>
   </section>
   <ol id="steps" aria-label="检查进度" hidden><li>明确需求</li><li>确认方案</li><li>执行检查</li><li>查看报告</li></ol>
+  <button type="button" id="journey" aria-haspopup="dialog" hidden>
+   <svg aria-hidden="true"><use href="#pulse"/></svg><span id="journey-state"></span><strong>查看步骤与依据</strong><svg aria-hidden="true"><use href="#arrow"/></svg>
+  </button>
   <section id="chat" aria-live="polite"></section>
   <section id="dock">
    <div id="error" role="alert" hidden></div>
@@ -94,8 +97,10 @@
  </div>
 </main>
 <dialog id="panel" aria-labelledby="panel-title">
- <button aria-label="关闭面板" class="plain dismiss" data-icon="close"></button>
- <h2 id="panel-title"></h2><div id="panel-body"></div>
+ <div class="panel-heading"><h2 id="panel-title"></h2>
+  <button aria-label="关闭面板" class="plain dismiss" data-icon="close"></button>
+ </div>
+ <div id="panel-body"></div>
 </dialog>
 <dialog id="info" aria-label="使用说明与示例">
  <button aria-label="关闭说明" class="plain dismiss" data-icon="close"></button><h2>怎么开始？</h2>

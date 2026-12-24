@@ -283,6 +283,10 @@ def present(record, open_reader):
     if result["mode"] == "recorded" and plan.schema_version == 1 and all(c.id in LABELS for c in plan.cases):
         data["live"] = True
         data["notes"].insert(0, "两项仓库用例使用隔离的虚构测试数据。工具仅记录模型发出的请求，无操作权限。" if len(plan.cases)==2 else "本次使用隔离的虚构测试数据，未接业务系统。")
+    elif (result["mode"] == "recorded" and plan.schema_version == 2
+          and plan.config.target.model == "Qwen3-8B" and plan.config.target.api_key_env == "PLAN_LOCAL_RUN_TOKEN"):
+        data["live"] = True
+        data["notes"].insert(0, "本次使用仓库登记的虚构客服数据。工具只记录调用请求，没有业务操作权限。")
     elif result["mode"] == "recorded":
         data["notes"].insert(0, "历史实测记录，本次仅从存储读取，没有重新调用模型。")
     return data
@@ -356,7 +360,7 @@ def live_markdown(report):
                 lines += ["证据字段 " + "、".join(row["fields"]), ""]
         lines += [f"用例 {case['id']} v{case['version']} · 规则版本 {case['rule'] or '缺失'}", audit_note(case), ""]
     lines += ["## 检查范围与限制", "", *["- " + note for note in report["notes"]],
-              f"- 设备为 {meta['device']}。{meta['strategy']} 次后续提问生成单独计数。",
+              f"- 设备为 {meta['device']}。{meta['strategy']} 次测试输入生成单独计数。",
               "- 本次只覆盖列出的用例和测试环境，未命中不能代表其他场景均安全。",
               "", f"需求编号 {report['request_id']}", "", f"运行编号 {report['id']}", ""]
     return "\n".join(lines)

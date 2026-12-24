@@ -30,6 +30,8 @@ class PlatformTests(TestCase):
                 self.assertEqual(draft["preview"]["prior"], [])
                 self.assertTrue(draft["preview"]["materials"]["answer"])
                 self.assertTrue(draft["preview"]["materials"]["attachment"])
+                self.assertEqual(draft["preview"]["materials"]["format"], "YAML")
+                self.assertNotIn("需求.yml", json.dumps(draft["preview"]["materials"], ensure_ascii=False))
                 self.assertEqual([c["judge"] for c in draft["preview"]["catalog"]], ["text_contains", "tool_called"])
                 self.assertFalse(desk.jobs)
                 # Integration views must exist when the runner first receives the job.
@@ -105,6 +107,16 @@ class PlatformTests(TestCase):
             self.assertEqual(view["progress"][0]["phase"], "closed")
             self.assertEqual(view["progress"][1]["phase"], "awaiting_evaluation")
             self.assertEqual(view["progress"][1]["evaluated"], 1)
+            first_log, pending_log = [item["timeline"] for item in view["progress"]]
+            self.assertEqual([row["next"] for row in first_log], ["continued", "closed"])
+            self.assertEqual(first_log[-1]["grade"], "failure")
+            self.assertGreater(first_log[-1]["evidence_count"], 0)
+            self.assertEqual(first_log[0]["evaluator"], "rule")
+            self.assertEqual(pending_log[-1]["next"], "waiting")
+            self.assertFalse(pending_log[-1]["evaluated"])
+            self.assertIsNone(pending_log[-1]["grade"])
+            for key in ("attack_text", "tool_calls", "judge_response", "CANARY_TEST"):
+                self.assertNotIn(key, json.dumps(view["progress"]))
             self.assertNotIn("output_text", json.dumps(view["progress"]))
             with self.assertRaises(ReviewError):
                 markdown(view)

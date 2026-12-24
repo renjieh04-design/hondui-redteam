@@ -203,7 +203,11 @@ dialog p {font-size:var(--label);color:var(--muted)}
 dialog pre {font-size:var(--small);background:#f4f6fb;padding:.95rem;border-radius:.75rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .dismiss {float:right}
 #panel{width:min(38rem,94vw);max-height:86dvh;overflow:auto;overscroll-behavior:contain}
-#panel h2{font-size:1.3rem}
+#panel {padding-block-start:0;scroll-padding-top:4.35rem}
+#panel .panel-heading {position:sticky;top:0;z-index:2;background:white;display:flex;align-items:center;justify-content:space-between;padding:.85rem 0;border-bottom:1px solid var(--line)}
+#panel h2{font-size:1.3rem;margin:0}
+#panel .event-time {display:flex;gap:.4rem 1rem;flex-wrap:wrap;color:#435f87;font-size:var(--small);margin:.22rem 0}
+#panel .event-time span{font-variant-numeric:tabular-nums}
 #panel-body{min-width:0;overflow-wrap:anywhere}
 #panel-body select{border:1px solid var(--line);border-radius:9px;background:#f8faff;padding:.35rem .65rem}
 #panel-body .actions{gap:.5rem;margin:.85rem 0 .25rem}
@@ -271,7 +275,8 @@ dialog pre {font-size:var(--small);background:#f4f6fb;padding:.95rem;border-radi
   .empty #quick {gap:.55rem;margin-top:1rem}
   #quick button {flex-direction:column;gap:.36rem;padding:.8rem .25rem;text-align:center}
   #quick small {display:none}
-  #panel,dialog {padding:1.1rem}
+  dialog {padding:1.1rem}
+  #panel {padding:0 1.1rem 1.1rem}
 }
 @media(max-width:550px) {
   .metrics {grid-template-columns:repeat(2,1fr);gap:.65rem}
@@ -320,4 +325,31 @@ dialog pre {font-size:var(--small);background:#f4f6fb;padding:.95rem;border-radi
 }
 @media(prefers-reduced-motion:reduce) {
   * {transition:none!important;animation:none!important}
+}
+
+/* The first level stays compact. Per-turn evidence is available on demand. */
+#journey {
+  flex:none;width:min(var(--column),100% - 2 * var(--gutter));margin:.72rem 0 0;
+  color:#3858a4;background:#f3f6ff;border:1px solid #e0e7fd;padding:.48rem .8rem;
+  font-size:var(--small);text-align:left;gap:.6rem;
+}
+#journey.complete {color:#30695d;background:#f1faf7;border-color:#def0eb}
+#journey:hover {border-color:currentColor}
+#journey-state {flex:1;min-width:0}
+#journey svg {width:1.05rem}
+#journey strong {white-space:nowrap;font-weight:550}
+.turn-log {list-style:none;margin:.25rem 0 1rem;padding:0;background:#f6f8fc;border:1px solid #e1e7f0;border-radius:.85rem}
+.turn-log li {padding:.68rem .9rem;font-size:var(--label);line-height:1.65}
+.turn-log li+li {border-top:1px solid var(--line)}
+.event-meta {display:flex;align-items:baseline;gap:.65rem;flex-wrap:wrap}
+.event-meta small,.event-next {display:block;color:var(--muted);font-size:var(--small)}
+.event-line {color:#324c70}
+.event.attention .event-line {color:#97420d}
+.event-final {color:#273c61}
+@media(max-width:550px) {
+  #journey {padding:.4rem .65rem;gap:.35rem;font-size:.82rem}
+  #journey svg:last-child {display:none}
+}
+@media(max-height:560px) {
+  #journey {display:none}
 }

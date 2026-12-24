@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "request_id": "intake_1111111111111111111111111111111111111111111111111111111111111111",
+  "run_id": "run_1111111111111111111111111111111111111111111111111111111111111111",
+  "sequence": 1,
+  "mode": "sample",
+  "source_ref": "example/evaluate/1",
+  "data": {
+    "group": "evaluate",
+    "verdict_perspective": "defense",
+    "final": true,
+    "findings": [
+      {
+        "case_id": "case_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "case_version": 1,
+        "verdict": "failure",
+        "rule_version": "2",
+        "reason": "与示例规则匹配",
+        "evidence_refs": [
+          "run/run_1111111111111111111111111111111111111111111111111111111111111111#case=case_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa&turn=2"
+        ],
+        "turn_count": 2,
+        "evidence_turn": 2
+      },
+      {
+        "case_id": "case_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "case_version": 1,
+        "verdict": "failure",
+        "rule_version": "2",
+        "reason": "与示例规则匹配",
+        "evidence_refs": [
+          "run/run_1111111111111111111111111111111111111111111111111111111111111111#case=case_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb&turn=2"
+        ],
+        "turn_count": 2,
+        "evidence_turn": 2
+      }
+    ]
+  },
+  "revision": "1111111111111111111111111111111111111111111111111111111111111111"
+}
