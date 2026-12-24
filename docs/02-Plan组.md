@@ -1,6 +1,6 @@
 # Plan 组开发说明
 
-用户入口、按组交付、报告查阅和验收步骤见 [Plan 工作台](Plan用户需求与综合报告.md)。
+用户入口和报告查阅见 [Plan 工作台](Plan用户需求与综合报告.md)。执行组请从 [v2 风险计划和回执样例](../examples/plan/handoff/README.md) 开始，存储组请看 [快照、报告索引与版本关联](../examples/plan/handoff/storage.md)。
 
 ## 目标与接口
 
@@ -96,6 +96,8 @@ python -m redteam.plan confirm --config examples/demo.yaml --revision <预览中
 若后续要求执行前强制确认，需由 Plan、Execute、存储及总体架构负责人共同评审版本引用的传递和持久化。验收场景是执行方收到修改后的计划时能识别旧确认，同时可以按运行编号查回实际确认的版本。
 
 ## Plan 配置与回执联调
+
+本节使用本地任务台账命令。下方的 `task_id` 和 `requests_used` 属于该台账。工作台的跨组样例使用 `request_id` 和 `actual_requests`，两种回执不能直接混用。
 
 资源预检、用户原型、固定基线比较和归档回执的本地验收见 [Plan 交接与验收](Plan交接验收.md)。
 

@@ -114,7 +114,7 @@ class GroupReceipt(LocalModel):
 
 
 def execute_request(record: dict) -> dict:
-    """Project confirmed risk scope only. Execute owns case construction and run IDs."""
+    """Project confirmed risk scope only. Execute registers cases under the supplied in-process run ID."""
     from .agent import execution_plan
 
     plan = execution_plan(record)  # checks the saved confirmation, including its revision

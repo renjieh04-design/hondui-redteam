@@ -8,6 +8,8 @@ import json
 import httpx
 
 from examples.plan.harness import ArchiveReader, application, read, workspace
+from redteam.models import RunSnapshot, TestPlan as RiskPlan
+from redteam.plan.stored_report import _project
 from redteam.plan.desk import Message, markdown, present
 from redteam.plan.review import ReviewError
 
@@ -41,6 +43,71 @@ class V2ReadbackTests(TestCase):
         reader = Mock()
         reader.read_run.return_value = snapshot
         return present(self.record, lambda _: reader)
+
+    def test_published_plan_snapshot_and_receipts_form_one_run(self):
+        folder = Path(__file__).resolve().parents[1] / "examples" / "plan" / "handoff"
+        request = read(folder / "execute.json")
+        plan = RiskPlan.model_validate(read(folder / "risk-plan-v2.json"))
+        snapshot = RunSnapshot.model_validate(read(folder / "storage-snapshot.json"))
+        receipt = read(folder / "execute-receipt.json")
+        storage = read(folder / "storage.json")
+        self.assertEqual(plan.run_id, receipt["run_id"])
+        self.assertEqual(plan.run_id, storage["input"]["reader_key"])
+        self.assertEqual(plan.config.tests.risk_types, request["risk_categories"])
+        self.assertEqual(plan.config.limits.max_turns, request["max_turns"])
+        self.assertEqual(plan.created_at, request["confirmed_at"])
+        for endpoint in (plan.config.target.endpoint, plan.config.attacker.endpoint):
+            self.assertTrue(endpoint.endswith(".example.invalid"))
+        for key in ("request_id", "revision", "draft_revision", "target", "scenario"):
+            self.assertEqual(request[key], storage[key])
+        self.assertEqual(receipt["request_id"], storage["request_id"])
+        projected = _project(plan, snapshot, "sample")
+        self.assertEqual(projected["status"], "report_ready")
+        link = read(folder / "storage-link.json")
+        self.assertEqual(projected["execution"], link["execution"])
+        self.assertEqual(receipt["data"]["finished_cases"], len(link["cases"]))
+        self.assertEqual(link["run_id"], snapshot.run.run_id)
+        for finding, case in zip(projected["findings"], link["cases"], strict=True):
+            self.assertEqual(finding["category"], case["risk_type"])
+            self.assertEqual(finding["status"], case["verdict"])
+            self.assertEqual(finding["rule_version"], case["judge_version"])
+            for key in ("case_id", "case_version", "turn_count", "evidence_refs", "source_verdict"):
+                self.assertEqual(finding[key], case[key])
+        usage = read(folder / "skill-usage.example.json")["usage"][0]
+        self.assertIn((usage["case_id"], usage["case_version"], usage["turn_index"]), {
+            (item.case.id, item.case.version, step.turn.turn_index)
+            for item in snapshot.cases for step in item.turns
+        })
+
+    def test_published_indexes_match_both_workbench_exports(self):
+        folder = Path(__file__).resolve().parents[1] / "examples" / "plan" / "handoff"
+        initial = read(folder / "storage-link.json")
+        repeat = read(folder / "storage-link-retest.json")
+        storage = read(folder / "storage.json")
+        actual = read(self.home / self.run_id / "team-views.json")["storage"]
+        for key in ("request_id", "revision", "draft_revision", "run_id"):
+            self.assertEqual(storage[key], initial[key])
+            actual[key] = storage[key]
+        self.assertEqual(actual["input"]["reader_key"], self.run_id)
+        actual["input"]["reader_key"] = initial["run_id"]
+        self.assertEqual(actual, storage)
+        self.assertIsNone(initial["baseline"])
+        self.assertEqual(repeat["baseline"], {k: initial[k] for k in ("request_id", "run_id")})
+        for key in ("request_id", "revision", "draft_revision", "run_id"):
+            self.assertNotEqual(repeat[key], initial[key])
+        for run, example in ((self.run_id, initial), (self.repeat["id"], repeat)):
+            exported = read(self.home / run / "storage-link.json")
+            self.assertEqual(example["request_id"], "intake_" + example["revision"])
+            # Replace only synthetic identities and timestamps, including embedded evidence keys.
+            for key in ("request_id", "revision", "draft_revision", "confirmed_at", "baseline", "run_id"):
+                exported[key] = example[key]
+            for row, sample in zip(exported["cases"], example["cases"], strict=True):
+                row["evidence_refs"] = [
+                    ref.replace(run, example["run_id"]).replace(row["case_id"], sample["case_id"])
+                    for ref in row["evidence_refs"]
+                ]
+                row["case_id"] = sample["case_id"]
+            self.assertEqual(exported, example)
 
     def test_request_lookup_from_both_confirmations_after_restart(self):
         with workspace(self.home) as cold, httpx.Client(

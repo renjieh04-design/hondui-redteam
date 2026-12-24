@@ -51,7 +51,7 @@ python -m examples.plan.live_desk --live
 
 ## 各组怎样交接
 
-工作台在运行目录根部的 `handoffs/<request_id>.json` 生成风险需求样例，供执行组核对。仅包含目标、场景、风险、轮数、预算和确认信息。执行组接单后回传运行号的流程待联调。本地联调使用仓库内的 Runner 和 SQLite。用户报告就绪后，运行目录内的 `storage-link.json` 记录确认版本、复测来源、实际用例和证据位置。详细分工见 [Plan 平台与跨组联调](Plan平台与跨组联调.md)。
+工作台在运行目录根部的 `handoffs/<request_id>.json` 生成风险需求样例，供执行组核对。仅包含目标、场景、风险、轮数、预算和确认信息。仓库内由 Plan 在 [TestPlan v2](../examples/plan/handoff/risk-plan-v2.json) 给出运行号。独立服务接单方式与运行号归属待确认。本地联调使用仓库内的 Runner 和 SQLite。用户报告就绪后，运行目录内的 `storage-link.json` 记录确认版本、复测来源、实际用例和证据位置。详细分工见 [Plan 平台与跨组联调](Plan平台与跨组联调.md)和[存储组对接样例](../examples/plan/handoff/storage.md)。
 
 本地档案、数据库、主机文件和连接配置请放在版本控制之外。默认测试无需连接服务器。可将 `PLAN_EVIDENCE_HOME` 指向已完成的实测目录，在临时副本中核验报告下载和篡改拦截。
 

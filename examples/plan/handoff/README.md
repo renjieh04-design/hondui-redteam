@@ -1,15 +1,20 @@
-# Plan 与 Execute 对接样例
+# Plan、Execute 与存储组联调
 
-**Plan 负责确认检测范围，Execute 负责从第一轮到结束的执行。** 这里用一份模拟需求和同一次运行的两条回执说明双方的数据约定。编号、时间、策略名和引用地址均为示例。
+**Plan 确认测什么，Execute 决定怎么测，存储组负责按运行号返回原始记录。** Plan 从归档中读取判定和依据，再向用户出具报告。下列文件均为独立构造的客服演示数据。重复数字、时间、工具名和 `.invalid` 地址是占位值。样例用于校验字段和关联，不可用于连接服务或冒充真实确认记录。
 
-| 顺序 | 文件 | 谁提供 | 对方如何使用 |
-| --- | --- | --- | --- |
-| 1 | [execute.json](execute.json) | Plan | 核对目标版本、场景、风险类别和预算。确认一次只交付一份需求 |
-| 2 | [execute-running.json](execute-running.json) | Execute | 关联需求和运行，显示 2 个用例已完成 1 个，累计请求 2 次 |
-| 3 | [execute-receipt.json](execute-receipt.json) | Execute | 同一运行的第 2 条回执。2 个用例都已结束，累计请求 4 次 |
-| 可选 | [skill-usage.example.json](skill-usage.example.json) | Execute / 存储 | 按运行、用例、版本和轮次核对实际策略。文件中是占位名称 |
+## 先看你的模块
 
-**接入进度**　Plan 已在用户确认后生成 `<工作目录>/handoffs/<request_id>.json`。这是给双方联调的风险需求样例。本地模拟工作台向仓库 Runner 提交一次 `TestPlan` v2，Execute 在运行时生成用例编号。Qwen3-8B 兼容入口沿用原登记用例。独立 Execute 服务尚未消费新文件。请勿同时启动两条执行路径。
+| 环节 | 文件 | 交付与验收 |
+| --- | --- | --- |
+| 确认范围 | [execute.json](execute.json) | Plan 导出的需求摘要 v1，给执行组核对范围、轮数与预算 |
+| 仓库内派发 | [risk-plan-v2.json](risk-plan-v2.json) | Plan 交给 Runner 的 `TestPlan` v2 结构示例。Execute 沿用运行号，按风险登记实际用例 |
+| 独立服务回执 | [进行中](execute-running.json) → [已结束](execute-receipt.json) | 供 Execute 确认的回传格式。第 1 次已完成 1/2 项，第 2 次为 2/2 项。累计消耗取最新值 4 |
+| 逐轮策略（可选） | [skill-usage.example.json](skill-usage.example.json) | Execute 提供本次运行、用例及版本、使用轮次和策略版本。用例级策略字段不能证明每轮都用了它 |
+| 确认关联 | [storage.json](storage.json) | Plan 的存储组字段视图。用需求、版本和运行号核对归属。只有 `input.reader_key` 传给读接口 |
+| 读取证据 | [storage-snapshot.json](storage-snapshot.json) | 存储组按运行号返回 `RunSnapshot`，含当次计划、两条实际用例、四轮观测与评分、两条最终判定 |
+| 报告归档 | [初测索引](storage-link.json) → [复测索引](storage-link-retest.json) | Plan 生成，存储组按运行号隔离。复测的 `baseline` 显式引用初测。详见[存储数据和权限](storage.md) |
+
+**接入进度**　模拟工作台已通过仓库 Runner 和 SQLite 验证 v2 计划、回读及复测。独立服务接单、跨组写入和授权查询还要联调。Qwen3-8B 兼容入口仍用带登记首轮的 `LegacyTestPlan`。同一需求只执行一次，不能再把核对文件投递给另一个执行器。
 
 ## 1. Plan 交付什么
 
@@ -38,17 +43,26 @@
 
 `completed` 只表示运行结束。新版 `RunSnapshot` 从防护角度记录判定，`failure` 表示发现风险，`success` 表示本次未观察到该风险。示例回执中累计 4 次请求仅用来说明协议，数据库未提供实际消耗时保留 `null`。评估组提供风险判定，存储组保存记录。Plan 根据 `RunReader.read_run(run_id)` 返回的 `RunSnapshot` 生成报告。缺少判定依据时展示缺口，不能按未发现风险统计。
 
-## 3. 怎样验收
+### 仓库内调用和独立服务如何区分
 
-在仓库根目录安装依赖后运行下列命令。无需模型服务或密钥。
+| 项目 | 仓库内已接通 | 独立服务待确认 |
+| --- | --- | --- |
+| 接收内容 | `TestPlan` 中的 `config.tests.risk_types` 与 `risk_targets[].risk_type` 同序。每类明确目标、严重程度、前置环境、所需能力和评分配置 | 先用 `execute.json` 对字段。还需确定由谁补齐受控配置、如何接单与去重 |
+| 编号与进度 | Plan 给出 `run_id`，Execute 分配 `case_id`，一个风险可对应多个用例。Plan 从存储读取进度 | 确认运行号分配、回执传输、心跳、取消和实际消耗。不能仅凭需求编号推断运行号 |
+| 请求上限 | `config.limits.max_turns` 是每项上限。Plan 在确认前按风险数和轮数检查预算。多策略全量模式无法保证总上限时会退回 | `request_budget` 属于需求摘要，公共 v2 计划没有同名字段。需约定动态扩展、重试如何共享预算以及如何说明跳过原因 |
+
+## 3. 如何验收
+
+在安装好项目依赖的仓库根目录执行。下面的测试无需模型服务或密钥。
 
 ```sh
 python -m unittest discover -s tests -p test_plan_coordination.py -v
+python -m unittest discover -s tests -p test_plan_v2_readback.py -v
 python -m examples.plan.check_harness --home runs/plan/handoff-check
 ```
 
-第一条命令把样例与本地实际导出的风险需求逐字段比对，用 [GroupReceipt](../../../redteam/plan/exchange.py) 校验两条模拟回执，并检查版本错绑。第二条命令通过仓库模拟目标验证 v2 计划流程，生成风险文件，重启后按编号回读报告。
+1. 确认后导出的摘要与示例字段一致。两条 `GroupReceipt` 关联同一需求版本和运行号。错版、错绑或重复累计不得进入报告。
+2. 用公共类型加载完整计划和存储快照，按用例核对判定、版本及证据。对初测、复测的实际导出替换动态编号和时间后，逐字段比对公开索引。撤掉证据应变成不确定，缺少风险覆盖或取消的任务不生成完整报告。
+3. 模拟目标走完补问、确认、执行、报告和复测，重启后仍能关联两次运行。回执文件只用于联调校验，用户报告从运行存储回读。
 
-目前只验证了新回执的字段格式与关联关系。已登记的工作台任务仍然直接读运行存储，不会把示例 JSON 当作运行结果。请 Execute 组确认接单方式、进度查询方式，以及一类风险展开成多个用例时如何回传覆盖关系和未覆盖原因。
-
-[返回工作台联调说明](../../../docs/Plan平台与跨组联调.md)
+[工作台操作说明](../../../docs/Plan平台与跨组联调.md) · [公共数据类型](../../../redteam/models.py) · [Plan 存储视图实现](../../../redteam/plan/platform.py)
