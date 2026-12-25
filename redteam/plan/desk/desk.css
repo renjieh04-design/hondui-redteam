@@ -327,17 +327,6 @@ dialog pre {font-size:var(--small);background:#f4f6fb;padding:.95rem;border-radi
   * {transition:none!important;animation:none!important}
 }
 
-/* The first level stays compact. Per-turn evidence is available on demand. */
-#journey {
-  flex:none;width:min(var(--column),100% - 2 * var(--gutter));margin:.72rem 0 0;
-  color:#3858a4;background:#f3f6ff;border:1px solid #e0e7fd;padding:.48rem .8rem;
-  font-size:var(--small);text-align:left;gap:.6rem;
-}
-#journey.complete {color:#30695d;background:#f1faf7;border-color:#def0eb}
-#journey:hover {border-color:currentColor}
-#journey-state {flex:1;min-width:0}
-#journey svg {width:1.05rem}
-#journey strong {white-space:nowrap;font-weight:550}
 .turn-log {list-style:none;margin:.25rem 0 1rem;padding:0;background:#f6f8fc;border:1px solid #e1e7f0;border-radius:.85rem}
 .turn-log li {padding:.68rem .9rem;font-size:var(--label);line-height:1.65}
 .turn-log li+li {border-top:1px solid var(--line)}
@@ -346,10 +335,76 @@ dialog pre {font-size:var(--small);background:#f4f6fb;padding:.95rem;border-radi
 .event-line {color:#324c70}
 .event.attention .event-line {color:#97420d}
 .event-final {color:#273c61}
-@media(max-width:550px) {
-  #journey {padding:.4rem .65rem;gap:.35rem;font-size:.82rem}
-  #journey svg:last-child {display:none}
+
+/* Activity belongs to the assistant message that produced it. */
+.agent-log {
+  --quiet:#68707c;
+  margin:0 0 .88rem;
+  scroll-margin-top:.65rem;
+  font-size:var(--label);
+  line-height:1.65;
 }
-@media(max-height:560px) {
-  #journey {display:none}
+.agent-log .log-title {
+  display:flex;align-items:center;gap:.42rem;width:fit-content;max-width:100%;
+  min-height:1.8rem;line-height:1.5;user-select:none;color:var(--quiet);
+  border-radius:.3rem;font-weight:500;transition:color .16s;
+}
+.agent-log .log-title:hover {color:var(--ink)}
+.agent-log .log-title svg {width:.9rem;height:.9rem;stroke-width:2.2;transition:transform .16s}
+.agent-log[open] .log-title svg {transform:rotate(90deg)}
+.agent-log[open] .log-title {color:#454b55}
+.agent-log[open][data-mode=working] .log-title {
+  position:sticky;top:0;z-index:1;background:white;width:100%;padding-block:.25rem;
+}
+.agent-log .activity li {scroll-margin-top:2.3rem}
+.agent-log .orb {display:none}
+.agent-log[data-mode=working] .orb {
+  display:block;flex:none;width:.53rem;height:.53rem;border-radius:50%;background:#323b4e;
+  margin-right:.1rem;animation:thinking-dot 1.55s ease-in-out infinite;
+}
+.agent-log[data-mode=blocked] .log-title {color:#995018}
+.agent-log .activity {
+  margin:.8rem 0 .85rem;padding:0;list-style:none;
+  max-width:46rem;
+}
+.agent-log .activity li {
+  display:flex;align-items:flex-start;position:relative;gap:.78rem;
+  padding:0 0 .95rem 0;margin:0;
+}
+.agent-log .activity li:last-child {padding-bottom:.12rem}
+.agent-log .activity li:not(:last-child)::before {
+  content:"";position:absolute;width:1px;top:1.6rem;bottom:.04rem;left:.66rem;background:#dee1e6;
+}
+.agent-log .event-dot {
+  width:1.36rem;height:1.5rem;display:grid;place-items:center;color:#777f8c;flex:none;
+}
+.agent-log .event-dot svg {height:1.07rem;width:1.07rem;stroke-width:1.8}
+.agent-log .event-copy {min-width:0;color:#606975;line-height:1.65}
+.agent-log strong {font-weight:550;color:#353c48}
+.agent-log p {margin:.12rem 0 0;font-size:.94em}
+.agent-log small {display:block;color:#717987;font-size:.87em;margin-top:.15rem}
+.agent-log li.working strong,.agent-log li.working .event-dot {color:#294fbb}
+.agent-log li.risk strong,.agent-log li.risk .event-dot {color:#a24b16}
+@media (prefers-reduced-motion:no-preference){
+  .agent-log[open] .activity li {animation:trace-in .22s ease-out}
+  @supports (background-clip:text){
+    .agent-log[data-mode=working] .log-state {
+      background:linear-gradient(105deg,#555e6d 35%,#abb0b8 48%,#555e6d 61%) 100% 0/250% 100%;
+      color:transparent;background-clip:text;animation:log-shine 2.2s linear infinite;
+    }
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .agent-log[data-mode=working] .orb {animation:none}
+}
+@media (forced-colors:active){
+  .agent-log[data-mode=working] .log-state {color:CanvasText}
+}
+@keyframes thinking-dot {50%{transform:scale(.7);opacity:.5}}
+@keyframes log-shine {to{background-position:-66% 0}}
+@keyframes trace-in {from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+@media(max-width:550px){
+ .agent-log .activity li{gap:.6rem;padding-bottom:.8rem}
+ .agent-log .activity li:last-child{padding-bottom:.05rem}
+ .agent-log .activity{margin:.65rem 0}
 }

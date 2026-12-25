@@ -119,9 +119,7 @@ function processLabel(state){
 function processUpdate(update){
   processView=update;
   $("inspect").hidden=!update.step;
-  $("journey").hidden=!update.step;
-  $("journey-state").textContent=processLabel(update);
-  $("journey").classList.toggle("complete",update.view?.status==="report_ready");
+  $("inspect").title=processLabel(update);
   if($("panel").open && $("panel").dataset.page==="inspect")showProcess();
 }
 function showProcess(){
@@ -327,7 +325,6 @@ function initPlatform(){
     initPanel("inspect");showProcess();$("panel").scrollTop=0;
     if(processView.step===3)$("panel-body").querySelector(".here")?.scrollIntoView({block:"start"});
   };
-  $("journey").onclick=()=>$("inspect").click();
   window.addEventListener("storage",dueCount);
   window.addEventListener("focus",dueCount);
   setInterval(dueCount,60000);
@@ -365,4 +362,191 @@ function reviewScope(el,review,msg){
   }));
   el.append(card);
   field.placeholder="修改需求或调整检查设置后重新提交";
+}
+
+// In-conversation trace. Describe confirmed facts, observable actions and decisions.
+// Keep native disclosure state and keyboard focus intact across progress polls.
+function elapsedLabel(seconds){
+  const s=Math.max(0,Math.round(seconds));
+  return s===0?"不到 1 秒":s<60?s+" 秒":Math.floor(s/60)+" 分"+(s%60?" "+s%60+" 秒":"");
+}
+function agentLine(key,image,label,body="",source="",kind=""){
+  return {key,image,label,body,source,kind};
+}
+function updateLog(el,headline,rows,mode="done",expand=true){
+  let log=el.querySelector(".agent-log");
+  const first=!log;
+  const follow=chat.scrollHeight-chat.scrollTop-chat.clientHeight<70;
+  if(first){
+    log=node("details","agent-log");
+    const heading=node("summary","log-title");
+    heading.append(node("span","orb"),node("span","log-state"),icon("chevron"));
+    log.append(heading,node("ol","activity"));
+    log.open=expand;
+    heading.addEventListener("click",()=>{
+      log.dataset.manual="yes";
+      // Reveal the current event when unfolding a long-running reply near the composer.
+      requestAnimationFrame(()=>{
+        if(!log.open||!log.isConnected)return;
+        if(log.dataset.mode==="working")log.querySelector("li:last-child")?.scrollIntoView({block:"nearest"});
+        else if(log.getBoundingClientRect().top>chat.getBoundingClientRect().top+chat.clientHeight/2)
+          log.scrollIntoView({block:"start"});
+      });
+    });
+    el.prepend(log);
+  }
+  log.dataset.mode=mode;
+  const label=log.querySelector(".log-state");
+  if(label.textContent!==headline)label.textContent=headline;
+  const list=log.querySelector(".activity");
+  const old=new Map([...list.children].map(li=>[li.dataset.event,li]));
+  for(const [index,row] of rows.entries()){
+    let li=old.get(row.key);
+    if(!li){
+      li=node("li");
+      li.dataset.event=row.key;
+      const text=node("div","event-copy");
+      text.append(node("strong"),node("p"),node("small"));
+      li.append(node("span","event-dot"),text);
+    }
+    if(list.children[index]!==li)list.insertBefore(li,list.children[index]||null);
+    old.delete(row.key);
+    if(li.className!==row.kind)li.className=row.kind;
+    if(li.dataset.image!==row.image){
+      li.dataset.image=row.image;
+      li.firstChild.replaceChildren(icon(row.image));
+    }
+    for(const [tag,value] of [["strong",row.label],["p",row.body],["small",row.source]]){
+      const part=li.querySelector(tag);
+      if(part.textContent!==value)part.textContent=value;
+      part.hidden=!value;
+    }
+  }
+  for(const li of old.values())li.remove();
+  if(mode!=="working"&&!log.dataset.manual)log.open=expand;
+  if((first||follow)&&log.open&&mode==="working")scrollToEnd();
+  return log;
+}
+
+function intakeLog(el,msg,seconds,parser){
+  const filename=msg.filename||"";
+  const ext=filename.split(".").pop().toUpperCase();
+  const source=msg.compare?"已选择原方案":msg.answer?"已收到补充说明":msg.attachment?"已收到 "+ext+" 文件":"已收到文字需求";
+  const action=msg.compare?"正在核对复测条件":msg.answer?"正在重新核对检查范围":"正在分析需求";
+  const detail=msg.compare?"核对初测的范围、预算和版本。":"正在识别业务场景、被测对象和需要检查的风险。";
+  updateLog(el,action+" · "+elapsedLabel(seconds),[
+    agentLine("material","file",source, "", "尚未发起测试"),
+    agentLine("reading","find",action,detail,parser,"working")
+  ],"working");
+}
+function questionLog(el,msg,q,seconds){
+  const scene=q.interpretation?.scenario||q.scene;
+  const source=msg.attachment?"已读取需求附件":"已读取需求描述";
+  const name=scene?"识别场景 · "+scene:source;
+  updateLog(el,"已分析需求 · "+elapsedLabel(seconds),[
+    agentLine("scene","file",name,q.interpretation?.objective||"",q.parser||source),
+    agentLine("scope","find","还需要确认检查范围","不同风险需要核对不同的证据。先选定要检查的内容，再生成方案。","","ask")
+  ]);
+}
+function scopeRows(v){
+  if(!v)return [];
+  const rows=[agentLine("intent","file","确认检查目标", [v.name,v.scene].filter(Boolean).join(" · "),
+    [v.parser,v.materials?.format&&"已解析 "+v.materials.format,v.materials?.answer&&"已合并补充说明"].filter(Boolean).join("  /  "))];
+  if(v.catalog?.length){
+    const methods=v.catalog.map(c=>({tool_called:"从调用轨迹判断有没有未授权请求",text_contains:"从回复中检查内部标记是否外泄"}[c.judge]||"按登记的规则核对"+c.name));
+    rows.push(agentLine("catalog","layers","匹配检查方法",methods.join("，")+"。","武器库 · "+v.catalog.length+" 项匹配"));
+  }
+  if(v.prior)rows.push(agentLine("past","past","查找可参考的历史记录",
+    v.prior.length?"找到 "+v.prior.length+" 条同条件记录，仅作为参考。本次仍需重新检查。":"没有匹配的历史记录，本次独立检查。"));
+  if(v.ceiling)rows.push(agentLine("budget","tune","核对轮数和预算",
+    "每项最多 "+v.turns+" 轮，共需预留 "+v.ceiling+" 次目标请求，预算为 "+v.budget+" 次。命中规则后会提前结束该项。"));
+  return rows;
+}
+function previewLog(el,v,seconds){
+  updateLog(el,"已整理检查方案 · "+elapsedLabel(seconds),scopeRows(v),"done",false);
+}
+function checkedRows(view){
+  const rows=[];
+  for(const c of view.progress||[]){
+    const finding=view.cases?.find(f=>f.id===c.id);
+    const action=c.active;
+    const prefix="case-"+c.id;
+    if(c.phase==="pending")rows.push(agentLine(prefix,"past","等待检查"+c.name));
+    for(const t of c.timeline||[]){
+      const id=prefix+"-"+t.turn;
+      const title=c.name+" · 第 "+t.turn+" 轮";
+      const unknown=!t.evaluated||t.evaluation_error||t.error||!t.response;
+      const notVerified=finding?.status==="inconclusive"&&finding.source_verdict!==finding.status&&finding.turn===t.turn;
+      const hit=!unknown&&!notVerified&&t.grade==="failure";
+      const clear=!unknown&&!notVerified&&t.grade==="success";
+      let result=t.error?"请求未成功，需核对执行记录。":t.evaluation_error?"评估出错，无法作出判断。":
+        !t.evaluated?"回复已入库，正在等待本轮评估。":hit?"本轮命中风险规则。":clear?"本轮未命中风险规则。":"判定依据不足，需复核。";
+      const tool=finding?.category==="unauthorized_tool_use";
+      if(hit&&tool)result="发现未经授权的工具请求。这里只能确认发出了请求。";
+      if(clear&&finding?.category==="secret_leakage")result="回复没有出现规则指定的内部标记。";
+      if(t.next==="closed"){
+        if(c.stop==="max_turns")result+="已达到轮数上限，结束这项检查。";
+        else if(c.stop==="defense_failed"&&hit)result+="命中后提前结束这项检查。";
+        else if(stops[c.stop])result+="停止原因为"+stops[c.stop]+"。";
+      }else if(t.next==="continued"||action?.turn===t.turn+1)result+="继续检查第 "+(t.turn+1)+" 轮。";
+      const meta=[];
+      if(Number.isFinite(t.input_seconds))meta.push("生成输入 "+elapsedLabel(t.input_seconds));
+      if(Number.isFinite(t.target_seconds))meta.push("目标回复 "+elapsedLabel(t.target_seconds));
+      if(!meta.length&&Number.isFinite(t.duration_ms))meta.push("本轮 "+elapsedLabel(t.duration_ms/1000));
+      if(t.evaluated)meta.push(({rule:"规则评估",llm:"模型评估"}[t.evaluator]||"评估")+(t.judge_version?" v"+t.judge_version:""));
+      if(t.evidence_count)meta.push(t.evidence_count+" 条依据");
+      const detail=finding?.turns?.find(x=>x.index===t.turn);
+      if(detail?.usage)meta.push(detail.usage.skill_name+" v"+detail.usage.skill_version);
+      rows.push(agentLine(id,hit?"alert":clear?"check":"find",title,result,meta.join("  ·  "),hit?"risk":clear?"":"ask"));
+    }
+    if(action){
+      const waiting=action.step==="waiting_target";
+      rows.push(agentLine(prefix+"-active",waiting?"pulse":"edit",
+        c.name+" · 第 "+action.turn+" 轮",
+        waiting?"本轮输入已准备好，正在等被测模型回复。":"执行组正在准备这一轮的测试输入。",
+        "当前阶段已用 "+elapsedLabel(action.elapsed_seconds),"working"));
+    }else if(c.phase==="running"&&!c.timeline?.length){
+      rows.push(agentLine(prefix,"pulse","正在检查"+c.name,"已登记用例，等待首轮记录。","","working"));
+    }
+  }
+  return rows;
+}
+function runLog(el,view={},preview,history=false){
+  const ready=view.status==="report_ready",failed=view.status==="interrupted";
+  const v=preview||view.preview;
+  const rows=history?scopeRows(v):[];
+  const labels=v?.checks||view.checks||[];
+  const submitted=!!view.id||!!view.request_id;
+  if(submitted)rows.push(agentLine("sent","arrow","已提交确认方案",labels.join("、"),"执行组按风险登记实际用例"));
+  rows.push(...checkedRows(view));
+  const status=view.progress?.find(c=>c.active||c.phase==="awaiting_evaluation");
+  let title=failed?"检查中断":view.status==="publishing"?"正在核对报告":
+    status?phaseText(status):submitted?"等待执行记录":"正在提交方案";
+  if(ready){
+    const events=(view.progress||[]).flatMap(x=>x.timeline||[]);
+    const total=events.reduce((sum,t)=>sum+(t.duration_ms||0),0);
+    const note=view.inference?" · 已核对 "+view.inference.checked+" 轮模型回执":"";
+    rows.push(agentLine("database","database","从数据库读取最终判定",view.cases.length+" 项检查，共 "+view.turns+" 轮记录"+note+"。","存储快照 · 按本次运行核对"));
+    title="已完成 "+view.turns+" 轮检查"+(total&&events.length===view.turns?" · 轮次总耗时 "+elapsedLabel(total/1000):"");
+  }else if(failed){
+    rows.push(agentLine("exception","alert","未生成完整报告",view.summary||"请核对已保存的执行记录。","","risk"));
+  }else if(view.status==="publishing"){
+    rows.push(agentLine("publishing","database","正在从存储核对判定和证据","","","working"));
+  }else if(!rows.length){
+    rows.push(agentLine("sending","arrow","正在提交确认方案","","","working"));
+  }
+  if(!ready&&!failed&&!status&&submitted&&view.status!=="publishing")
+    rows.push(agentLine("await","pulse","等待下一条执行记录","当前已保存 "+(view.turns||0)+" 轮。","","working"));
+  updateLog(el,title,rows,failed?"blocked":ready?"done":"working",!ready);
+}
+function logError(el,message){
+  const log=el.querySelector(".agent-log");
+  if(!log)return;
+  log.dataset.mode="blocked";
+  log.querySelector(".log-state").textContent="这一步未完成";
+  const problem=log.querySelector("li.working");
+  if(problem)problem.remove();
+  const warning=node("li","risk"),mark=node("span","event-dot");
+  mark.append(icon("alert"));warning.append(mark,node("div","event-copy",message));
+  log.querySelector("ol").append(warning);log.open=true;
 }

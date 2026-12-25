@@ -115,9 +115,6 @@ function agent(text="") {
   if(text) content.append(node("p","",text));
   row.append(icon("mark"),content);chat.append(row);return content;
 }
-function done(el,text) {
-  const line=node("div","step",text);line.prepend(icon("check"));el.append(line);
-}
 async function api(path, data) {
   const response=await fetch("/api/"+path,data?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)}:{});
   if(!response.headers.get("Content-Type")?.includes("application/json"))throw Error("服务暂时不可用，请重启本机工作台。");
@@ -192,6 +189,7 @@ async function task(message, fn) {
       status.remove();
       const message=e instanceof TypeError?"无法连接本机工作台，请检查服务是否运行。":e.message;
       error(message);
+      logError(el,message);
       if(processView.step)processUpdate({...processView,errorText:message});
       if(!el.childElementCount)el.parentElement.remove();
     }
@@ -199,7 +197,7 @@ async function task(message, fn) {
     if(epoch===seq){
       setBusy(false);
       const report=el.querySelector(".report");
-      if(report)report.scrollIntoView({block:"start"});
+      if(report)(el.querySelector(".agent-log")||report).scrollIntoView({block:"start"});
       else scrollToEnd();
     }
   }
@@ -213,7 +211,7 @@ function proposal(el,data,msg){
   $("title").textContent=(live?view.name:view.version)+" · 待确认";
   $("version").value=view.version==="修复版"?"fixed":"vulnerable";
   $("turns").value=view.turns;$("budget").value=view.budget;
-  progress(2);processUpdate({step:2,preview:view});done(el,"已核对检查范围与所需能力");
+  progress(2);processUpdate({step:2,preview:view});
   const card=node("div","card pad proposal");
   card.append(node("div","eyebrow",live?"待确认方案 · 服务器实测":"待确认方案 · 模拟目标"),node("h2","",live?view.name:view.name+" · "+view.version),
     node("p","detail",view.scene+"  /  每项最多 "+view.turns+" 轮  /  最多向目标发送 "+view.ceiling+" 次请求"));
@@ -253,11 +251,11 @@ function begin(msg,say){
   field.value="";file={};refresh();
   task(live?"Qwen3-8B 正在解析场景与检查目的，首次加载需要一点时间…":"正在匹配可用检查项…",async(el,status,valid)=>{
     const started=performance.now();
-    const clock=live?setInterval(()=>{
-      if(!valid()){clearInterval(clock);return;}
-      const elapsed=Math.floor((performance.now()-started)/1000);
-      status.textContent="Qwen3-8B 正在解析需求 · 已等待 "+elapsed+" 秒。首次加载可能需要几分钟，尚未开始执行检查。";
-    },1000):null;
+    status.hidden=true;
+    const elapsed=()=>(performance.now()-started)/1000;
+    const tick=()=>intakeLog(el,msg,elapsed(),live?"Qwen3-8B · 首次加载可能需要几分钟":"本机解析");
+    tick();
+    const clock=setInterval(()=>{if(valid())tick();else clearInterval(clock);},1000);
     let data;
     try{ data=await api("preview",msg); }
     finally{ if(clock!==null)clearInterval(clock); }
@@ -265,11 +263,12 @@ function begin(msg,say){
     status.remove();
     if(data.review){
       pending=null;
+      logError(el,data.review.reasons.join(" "));
       reviewScope(el,data.review,msg);
       return;
     }
     if(data.question){
-      if(data.interpretation)el.append(node("p","detail",data.parser+" · "+data.interpretation.scenario+" · "+data.interpretation.objective));
+      questionLog(el,msg,data,elapsed());
       pending=msg;processUpdate({step:1,msg,question:data});
       $("title").textContent="补充检查范围";
       el.append(node("p","",data.question));
@@ -280,7 +279,7 @@ function begin(msg,say){
         row.append(button(opt,()=>begin({...msg,...checkSettings(),answer},answer)));
       }
       field.placeholder="选一项，或用自己的话补充需求";
-    }else proposal(el,data,msg);
+    }else { previewLog(el,data.preview,elapsed());proposal(el,data,msg); }
   });
 }
 function display(view,el){
@@ -355,26 +354,26 @@ function display(view,el){
   field.placeholder="追问这份报告，例如“在哪一轮发现的？”";
   activate(view.id);
 }
-async function poll(id,el,status,valid) {
+async function poll(id,el,status,valid,fromHistory=false) {
   for(let i=0;i<(live?5500:160)&&valid();i++){
     const view=await api("run/"+id);
     if(!valid())return;
     if(view.status==="report_ready"){
-      status.remove();done(el,"已从存储核对 "+view.cases.length+" 项结论与 "+view.turns+" 轮记录");
+      status.remove();
+      runLog(el,view,processView.preview,fromHistory);
       display(view,el);return;
     }
     progress(3);processUpdate({step:3,preview:processView.preview||view.preview,view});
     $("title").textContent="执行检查";
-    if(view.status==="interrupted") {$("title").textContent="检查中断";status.className="note";status.textContent=view.summary;return;}
-    const open=(view.progress||[]).filter(row=>row.phase==="running"||row.phase==="awaiting_evaluation");
-    const focus=open.map(row=>row.name+" · "+phaseText(row)).join("、");
-    const exec=view.execution;
-    status.textContent=exec?.status==="running"?
-      "已完成 "+exec.finished_cases+(exec.planned_cases==null?" 项，已登记 "+exec.registered_cases:" / "+exec.planned_cases)+" 项 · "+(focus||"等待下一条进度记录"):
-      view.summary;
+    status.hidden=true;
+    runLog(el,view,processView.preview,fromHistory);
+    if(view.status==="interrupted") {$("title").textContent="检查中断";return;}
     await new Promise(resolve=>setTimeout(resolve,live?1000:300));
   }
-  if(valid())status.textContent="仍在等待结果，可从最近检查重新打开。";
+  if(valid()){
+    status.hidden=false;status.className="note";
+    status.textContent="仍在等待结果，可从最近检查重新打开。";
+  }
 }
 function requestTag(parent,id) {
   if(!id)return;
@@ -398,11 +397,13 @@ function confirmPlan(data) {
   if(!draft||data.token!==draft.token)return;
   writeUser("确认方案，开始检查。");
   task("正在提交已确认方案…",async(el,status,valid)=>{
+    status.hidden=true;
+    runLog(el,{},data.preview);
     const receipt=await api("confirm",{token:data.token});
     if(!valid())return;
     disableOld();draft=null;
     progress(3);processUpdate({step:3,preview:data.preview});$("title").textContent="执行检查";
-    done(el,"已确认并提交 "+data.preview.checks.length+" 项检查");
+    runLog(el,receipt,data.preview);
     requestTag(el,receipt.request_id);
     el.append(status);
     const history=await api("history");if(valid())list(history,receipt.id);
@@ -413,7 +414,7 @@ function openRun(id){
   reset();activate(id);$("title").textContent="读取检查记录";
   const item=[...historyData.history,...historyData.archived].find(h=>h.id===id);
   writeUser("查看"+(item?"「"+item.target+" · "+item.title+"」":"本次")+"的检查结果");
-  task("正在核对已保存的方案与结果…",(el,status,valid)=>poll(id,el,status,valid));
+  task("正在核对已保存的方案与结果…",(el,status,valid)=>poll(id,el,status,valid,true));
 }
 function answer(text,view=current){
   if(!view||busy)return;
